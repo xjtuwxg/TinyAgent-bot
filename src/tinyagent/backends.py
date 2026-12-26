@@ -116,6 +116,13 @@ def run_codex(cfg: Config, req: Request) -> str:
             # our own memory/task tools is rejected as "requires approval".
             "-c", 'mcp_servers.tinyagent.default_tools_approval_mode="approve"',
         ]
+        if c.sandbox != "danger-full-access":
+            # Under the default on-request policy the model may ask to run a
+            # command outside the sandbox, and in exec mode that request was
+            # observed to go through some of the time. "never" removes the way out.
+            cmd += ["-c", 'approval_policy="never"']
+        if c.sandbox == "workspace-write" and c.network_access:
+            cmd += ["-c", "sandbox_workspace_write.network_access=true"]
         if c.web_search:
             cmd += ["--web-search", c.web_search]
         if c.model:

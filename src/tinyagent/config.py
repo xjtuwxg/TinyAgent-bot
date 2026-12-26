@@ -51,8 +51,13 @@ extra_args = []
 [codex]
 bin = "codex"
 model = ""
-# read-only | workspace-write | danger-full-access
+# read-only: read files and search the web, nothing else.
+# workspace-write: may also write inside <home>/workspace.
+# danger-full-access: no sandbox at all — anyone who can message the agent
+#   can run any command on this machine.
 sandbox = "read-only"
+# With workspace-write: let shell commands (curl, pip, git clone) use the network.
+network_access = false
 # disabled | cached | indexed | live
 web_search = "live"
 extra_args = []
@@ -89,6 +94,7 @@ class CliConfig:
     extra_args: list[str] = field(default_factory=list)
     allowed_tools: str = "WebSearch,WebFetch,Read"
     sandbox: str = "read-only"
+    network_access: bool = False
     web_search: str = "live"
 
 
