@@ -21,6 +21,10 @@ dependencies = [
     "neonize>=0.13.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/xjtuwxg/TinyAgent-bot"
+Issues = "https://github.com/xjtuwxg/TinyAgent-bot/issues"
+
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 

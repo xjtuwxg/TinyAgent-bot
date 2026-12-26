@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.svg" width="120" alt="tinyagent logo">
+  <img src="https://raw.githubusercontent.com/xjtuwxg/TinyAgent-bot/main/docs/logo.svg" width="120" alt="tinyagent logo">
 </p>
 
 <h1 align="center">tinyagent</h1>
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/code-~1500%20lines-4f46e5" alt="about 1500 lines">
 </p>
 
-<p align="center"><a href="docs/README.zh-CN.md">中文文档</a></p>
+<p align="center"><a href="https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/README.zh-CN.md">中文文档</a></p>
 
 ---
 
