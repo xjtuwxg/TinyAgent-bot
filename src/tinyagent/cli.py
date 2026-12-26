@@ -60,8 +60,23 @@ def cmd_doctor(args) -> None:
     print(f"  chats: {len(store.all_chats())}")
 
 
+def _lock(cfg):
+    """One WhatsApp connection per data directory: a second one silently kicks
+    the first off, so refuse to start instead."""
+    import fcntl
+    handle = open(cfg.home / "tinyagent.lock", "w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(f"tinyagent is already connected to WhatsApp from {cfg.home} (the service?).\n"
+                 "Stop it first (`systemctl --user stop tinyagent`), or use `tinyagent chat`, "
+                 "which works alongside it.")
+    return handle
+
+
 def _wa(args, login_only: bool):
     cfg = load_config()
+    args.lock = _lock(cfg)
     from .whatsapp import WhatsApp
     wa = WhatsApp(cfg, Store(cfg.db_path), pair_phone=getattr(args, "phone", "") or "",
                   login_only=login_only)
@@ -85,6 +100,8 @@ def cmd_run(args) -> None:
         wa.run()
     finally:
         scheduler.stop()
+    if wa.failed:
+        sys.exit(1)
 
 
 def cmd_chat(args) -> None:
@@ -144,7 +161,7 @@ def cmd_service(args) -> None:
     print(f"Wrote {target}\nStart it with:\n"
           "  systemctl --user daemon-reload && systemctl --user enable --now tinyagent\n"
           "  sudo loginctl enable-linger $USER   # keep it running after logout\n"
-          "Logs: journalctl --user -u tinyagent -f")
+          "Logs: journalctl --user-unit tinyagent -f")
 
 
 def main(argv: list[str] | None = None) -> None:

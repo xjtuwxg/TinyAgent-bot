@@ -25,11 +25,13 @@ USER_SERVER = "s.whatsapp.net"
 class WhatsApp:
     def __init__(self, cfg: Config, store: Store, pair_phone: str = "", login_only: bool = False):
         from neonize.client import NewClient
-        from neonize.events import ConnectedEv, LoggedOutEv, MessageEv, PairStatusEv
+        from neonize.events import (ConnectedEv, LoggedOutEv, MessageEv, PairStatusEv,
+                                    StreamReplacedEv)
 
         self.cfg, self.store = cfg, store
         self.pair_phone, self.login_only = digits(pair_phone), login_only
         self.connected = False
+        self.failed = False  # ended in a way the service manager should retry
         self.me_pn = self.me_lid = self.me_name = ""
         self._pair_requested = False
         self._sent: dict[str, float] = {}
@@ -42,6 +44,7 @@ class WhatsApp:
         self.client.event(ConnectedEv)(self._on_connected)
         self.client.event(PairStatusEv)(self._on_pair)
         self.client.event(LoggedOutEv)(self._on_logged_out)
+        self.client.event(StreamReplacedEv)(self._on_replaced)
         self.client.event(MessageEv)(self._on_message)
 
     def run(self) -> None:
@@ -80,6 +83,16 @@ class WhatsApp:
     def _on_logged_out(self, client, ev) -> None:
         self.connected = False
         log.error("WhatsApp logged this device out. Run `tinyagent login` to link again.")
+        self.stop()
+
+    def _on_replaced(self, client, ev) -> None:
+        # Another process connected with this same WhatsApp link. whatsmeow does
+        # not reconnect after that, so exit and let the service manager restart us
+        # rather than sit there looking alive but deaf.
+        self.connected = False
+        self.failed = True
+        log.error("another process took over this WhatsApp link (same data directory "
+                  "running twice?) — exiting so the service can restart")
         self.stop()
 
     def _on_connected(self, client, ev) -> None:
