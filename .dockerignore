@@ -1,0 +1,6 @@
+.venv
+state
+dist
+.git
+__pycache__
+.env

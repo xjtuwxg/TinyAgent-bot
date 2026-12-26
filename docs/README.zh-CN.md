@@ -1,0 +1,121 @@
+# tinyagent
+
+[English](../README.md)
+
+一个很小的私人 agent：你在手机上用 **WhatsApp** 跟它说话，它在你自己的 Linux 机器上，
+用你已有的 **Claude / Codex 订阅**（通过官方 CLI 的登录态，不需要 API key）来回答。
+
+- 问答、联网搜索、看图
+- **长期记忆**：“记住我对花生过敏” → 以后每次对话都带着
+- **定时任务**：“每天早上 8 点给我发天气”“20 分钟后提醒我关火”
+- **共享会话**：两个人（或一个群）共用同一份对话记录、记忆和任务，谁说了什么都记着
+- **不需要公网 IP**：以“已关联设备”的方式连上 WhatsApp，只有出站连接，机器躲在 Tailscale / NAT 后面即可
+- 所有状态在一个目录里，拷走就能迁移
+
+约 1500 行 Python，依赖只有 `neonize`（WhatsApp 协议）和 `croniter`。
+
+## 工作方式
+
+```
+手机 WhatsApp ──(WhatsApp 服务器)──▶ tinyagent（已关联设备，出站连接）
+                                        │  SQLite：对话 / 记忆 / 任务
+                                        ├─▶ claude -p …     每条回复起一次 CLI
+                                        └─▶ codex exec …    工具通过 MCP 回写 SQLite
+```
+
+每次回复是一次无状态的 CLI 调用：tinyagent 自己保存对话，把最近的记录、记忆和任务列表
+拼进提示词。所以同一个会话可以随时在 claude 和 codex 之间切换，一个失败了会自动换另一个。
+
+## 安装
+
+需要 Python ≥ 3.11，以及至少一个已登录的 CLI：
+
+```bash
+npm i -g @anthropic-ai/claude-code && claude      # 登录 Claude 订阅
+npm i -g @openai/codex && codex login             # 登录 ChatGPT 订阅
+```
+
+然后（推荐用 uv，它会自带合适的 Python）：
+
+```bash
+uv tool install tinyagent-bot      # 或 pipx install tinyagent-bot
+tinyagent init                    # 建 ~/.tinyagent 和 config.toml，并检查环境
+tinyagent login --phone 13125550123   # 手机上输入配对码；不加 --phone 则扫二维码
+tinyagent run
+```
+
+常驻运行：
+
+```bash
+tinyagent service --install
+systemctl --user daemon-reload && systemctl --user enable --now tinyagent
+sudo loginctl enable-linger $USER
+```
+
+不想碰 WhatsApp 时，可以在终端里直接聊（同一个大脑、同一份数据）：
+
+```bash
+tinyagent chat
+tinyagent chat -m "记住我的车牌是 ABC123"
+```
+
+## Docker
+
+```bash
+docker compose build
+mkdir -p state
+# 把宿主机已有的登录态带进去（二选一或都做）：
+cp -r ~/.codex state/.codex                       # Codex
+echo "CLAUDE_CODE_OAUTH_TOKEN=$(claude setup-token)" >> .env   # Claude，一年有效的订阅 token
+docker compose run --rm tinyagent login --phone 13125550123
+docker compose up -d
+```
+
+所有状态都在 `./state`，迁移时停掉容器、把这个目录拷到新机器即可（WhatsApp 的关联也在里面）。
+
+## 在 WhatsApp 里怎么用
+
+**用你自己的号码（最简单）**：关联后，打开 WhatsApp 里“给自己发消息”的那个对话，直接说话就行。
+回复带 `🤖` 前缀。
+
+**两个人共享**，两种方式：
+
+1. 建一个群，把对方拉进来，你在群里发 `/enable`。之后群里所有消息都被记录，
+   带 `@ai` 的消息才会得到回答（`/enable always` 则每条都答）。
+2. 各自私聊 agent：一方发 `/share` 得到一个码，另一方发 `/join 码`，两个私聊就共用同一个会话。
+
+**给 agent 一个独立号码**（可选，体验更像加了一个联系人）：用那个号码关联，在 `config.toml`
+里写 `owners = ["你的号码"]`。别人第一次来时发 `/start`，你会收到通知，回 `/allow …` 放行。
+
+| 命令 | 作用 |
+| --- | --- |
+| `/help` `/status` | 帮助、当前状态 |
+| `/backend claude\|codex\|auto` | 切换本会话的模型后端 |
+| `/memories` `/forget <id>` | 查看、删除记忆 |
+| `/tasks` `/cancel <id>` | 查看、取消定时任务 |
+| `/new` | 清空上下文（记忆和任务保留） |
+| `/share` `/join <码>` `/leave` | 共享会话 |
+| `/enable [always]` `/disable` `/allow <id>` `/chats` | 仅主人：在哪些对话里工作 |
+
+记忆和任务平时不用命令，直接用自然语言说就行。
+
+## 安全边界
+
+- 只在**你启用过的对话**里工作：你的“给自己发消息”、你发过 `/enable` 的对话、你 `/allow` 的人。
+  其余聊天既不回复也不记录。
+- 默认给模型的权限很小：Claude 只有联网搜索、抓网页、读文件加上 tinyagent 自己的记忆/任务工具；
+  Codex 跑在 `read-only` 沙箱里。要让它能改文件、跑命令，改 `config.toml` 里的
+  `[claude] allowed_tools` / `[codex] sandbox`——注意群里的人也能驱使它。
+- WhatsApp 这一侧用的是非官方的 Web 协议库。个人低频使用一般没事，但它不受 WhatsApp 官方支持，
+  理论上有被限制账号的风险；介意的话给 agent 一个单独的号码。
+
+## 配置
+
+`~/.tinyagent/config.toml`（或 `$TINYAGENT_HOME/config.toml`），`tinyagent init` 会生成带注释的默认文件。
+常用项：`timezone`、`backend`、`trigger`、`reply_prefix`、`owners`。
+
+## 开发
+
+```bash
+uv venv && uv pip install -e '.[dev]' && .venv/bin/pytest
+```

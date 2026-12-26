@@ -1,0 +1,172 @@
+"""Configuration: one TOML file inside the data directory.
+
+Everything tinyagent owns lives under TINYAGENT_HOME (default ~/.tinyagent):
+config.toml, tinyagent.db, whatsapp.db, workspace/, media/. Copy that one
+directory to migrate to another machine.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+DEFAULT_CONFIG = """\
+# tinyagent configuration
+
+# IANA timezone used for scheduled tasks and for telling the model the time.
+timezone = "{timezone}"
+
+# "auto" picks the first installed CLI of claude, codex. Or "claude" / "codex".
+backend = "auto"
+# If the chosen backend fails (quota, auth, timeout), try the other one.
+fallback = true
+
+# In groups (and chats enabled with plain /enable) the agent only answers
+# messages containing this word. Everything else is still recorded as context.
+trigger = "@ai"
+
+# Prepended to every reply. Handy when the agent runs on your own number.
+reply_prefix = "🤖 "
+
+# Phone numbers (digits only, with country code) that are owners. Messages
+# sent from the linked WhatsApp account itself are always treated as owner,
+# so this is only needed when the agent has its own dedicated number.
+owners = []
+
+# How many recent messages of a conversation are replayed to the model.
+history_messages = 40
+# Seconds before a backend call is abandoned.
+timeout = 300
+
+[claude]
+bin = "claude"
+model = ""
+# Built-in tools the model may use besides tinyagent's own memory/task tools.
+allowed_tools = "WebSearch,WebFetch,Read"
+extra_args = []
+
+[codex]
+bin = "codex"
+model = ""
+# read-only | workspace-write | danger-full-access
+sandbox = "read-only"
+# disabled | cached | indexed | live
+web_search = "live"
+extra_args = []
+"""
+
+
+def home_dir() -> Path:
+    return Path(os.environ.get("TINYAGENT_HOME") or Path.home() / ".tinyagent").expanduser()
+
+
+def system_timezone() -> str:
+    tz = os.environ.get("TZ")
+    if tz:
+        return tz.lstrip(":")
+    try:
+        text = Path("/etc/timezone").read_text().strip()
+        if text:
+            return text
+    except OSError:
+        pass
+    try:
+        target = os.readlink("/etc/localtime")
+        if "zoneinfo/" in target:
+            return target.split("zoneinfo/", 1)[1]
+    except OSError:
+        pass
+    return "UTC"
+
+
+@dataclass
+class CliConfig:
+    bin: str
+    model: str = ""
+    extra_args: list[str] = field(default_factory=list)
+    allowed_tools: str = "WebSearch,WebFetch,Read"
+    sandbox: str = "read-only"
+    web_search: str = "live"
+
+
+@dataclass
+class Config:
+    home: Path
+    timezone: str = "UTC"
+    backend: str = "auto"
+    fallback: bool = True
+    trigger: str = "@ai"
+    reply_prefix: str = "🤖 "
+    owners: list[str] = field(default_factory=list)
+    history_messages: int = 40
+    timeout: int = 300
+    claude: CliConfig = field(default_factory=lambda: CliConfig(bin="claude"))
+    codex: CliConfig = field(default_factory=lambda: CliConfig(bin="codex"))
+
+    @property
+    def tz(self) -> ZoneInfo:
+        try:
+            return ZoneInfo(self.timezone)
+        except Exception:
+            return ZoneInfo("UTC")
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "tinyagent.db"
+
+    @property
+    def wa_db_path(self) -> Path:
+        return self.home / "whatsapp.db"
+
+    @property
+    def workspace(self) -> Path:
+        return self.home / "workspace"
+
+    @property
+    def media_dir(self) -> Path:
+        return self.home / "media"
+
+    @property
+    def config_path(self) -> Path:
+        return self.home / "config.toml"
+
+
+def ensure_home(home: Path | None = None) -> Path:
+    """Create the data directory and a default config if missing."""
+    home = home or home_dir()
+    for d in (home, home / "workspace", home / "media"):
+        d.mkdir(parents=True, exist_ok=True)
+    cfg = home / "config.toml"
+    if not cfg.exists():
+        cfg.write_text(DEFAULT_CONFIG.format(timezone=system_timezone()))
+    return home
+
+
+def load_config(home: Path | None = None) -> Config:
+    home = ensure_home(home)
+    data = tomllib.loads((home / "config.toml").read_text())
+    cfg = Config(home=home, timezone=system_timezone())
+    for key in ("timezone", "backend", "fallback", "trigger", "reply_prefix",
+                "history_messages", "timeout"):
+        if key in data:
+            setattr(cfg, key, data[key])
+    cfg.owners = [digits(str(o)) for o in data.get("owners", [])]
+    for name in ("claude", "codex"):
+        section = data.get(name, {})
+        cli: CliConfig = getattr(cfg, name)
+        for key, value in section.items():
+            if hasattr(cli, key):
+                setattr(cli, key, value)
+    # Environment overrides, mostly for Docker.
+    if os.environ.get("TINYAGENT_BACKEND"):
+        cfg.backend = os.environ["TINYAGENT_BACKEND"]
+    if os.environ.get("TINYAGENT_OWNERS"):
+        cfg.owners = [digits(o) for o in os.environ["TINYAGENT_OWNERS"].split(",") if o.strip()]
+    return cfg
+
+
+def digits(text: str) -> str:
+    return "".join(ch for ch in text if ch.isdigit())

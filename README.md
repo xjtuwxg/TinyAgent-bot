@@ -1,0 +1,113 @@
+<p align="center">
+  <img src="docs/logo.svg" width="120" alt="tinyagent logo">
+</p>
+
+<h1 align="center">tinyagent</h1>
+
+<p align="center">
+  A tiny personal agent you talk to on WhatsApp,<br>
+  running on your own box with your Claude / Codex subscription.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776ab" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/license-MIT-2dd4bf" alt="MIT license">
+  <img src="https://img.shields.io/badge/code-~1500%20lines-4f46e5" alt="about 1500 lines">
+</p>
+
+<p align="center"><a href="docs/README.zh-CN.md">中文文档</a></p>
+
+---
+
+- 💬 **Chat from your phone** — ask questions, search the web, send a picture
+- 🧠 **Memory** — "remember I'm allergic to peanuts" sticks across conversations
+- ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
+- 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
+- 🔒 **No public IP** — joins WhatsApp as a linked device over an outbound connection, so the host can sit behind Tailscale or NAT
+- 🔑 **No API keys** — drives the `claude` and `codex` CLIs with their own subscription login, and falls back from one to the other
+- 📦 **One directory of state** — copy `~/.tinyagent` to move the agent to another machine
+
+## Quick start
+
+You need Python 3.11+ and at least one logged-in CLI (`claude` or `codex`).
+
+```bash
+uv tool install tinyagent-bot        # or: pipx install tinyagent-bot
+tinyagent init                       # creates ~/.tinyagent and checks your setup
+tinyagent login                      # scan the QR code with WhatsApp → Linked devices
+tinyagent run
+```
+
+Then open the **Message yourself** chat in WhatsApp and say hello.
+
+Keep it running as a service:
+
+```bash
+tinyagent service --install
+systemctl --user daemon-reload && systemctl --user enable --now tinyagent
+```
+
+Prefer a typed code to a QR? `tinyagent login --phone <number with country code>`.
+No phone at hand? `tinyagent chat` talks to the same agent in your terminal.
+
+## Docker
+
+```bash
+docker compose build
+mkdir -p state && cp -r ~/.codex state/.codex      # bring your Codex login
+docker compose run --rm tinyagent login
+docker compose up -d
+```
+
+For Claude, put `CLAUDE_CODE_OAUTH_TOKEN=<output of claude setup-token>` in `.env`.
+Everything stateful lives in `./state`.
+
+## Using it
+
+Just talk. Memory and reminders work in plain language; commands are there when you want them.
+
+| Command | What it does |
+| --- | --- |
+| `/help` `/status` | Help and current state |
+| `/backend claude\|codex\|auto` | Switch the model for this session |
+| `/memories` `/forget <id>` | List or delete memories |
+| `/tasks` `/cancel <id>` | List or cancel scheduled tasks |
+| `/new` | Fresh context; memories and tasks are kept |
+| `/share` `/join <code>` `/leave` | Share one session between two chats |
+| `/enable [always]` `/disable` `/allow <id>` `/chats` | Owner only: where the agent works |
+
+**Sharing with someone else.** Either create a group and send `/enable` in it — every message is
+recorded, and messages containing `@ai` get an answer — or have each person chat privately and
+link the two chats with `/share` and `/join`.
+
+## How it works
+
+```
+WhatsApp on your phone ──(WhatsApp servers)──▶ tinyagent  (linked device, outbound only)
+                                                 │  SQLite: transcript, memories, tasks
+                                                 ├─▶ claude -p …      one CLI call per reply
+                                                 └─▶ codex exec …     tools write back over MCP
+```
+
+Each reply is one stateless CLI call. tinyagent keeps the transcript itself and replays the
+recent part, with memories and tasks, in the prompt — which is why a session can switch
+backend at any time.
+
+## Safety
+
+- The agent only works in chats you enabled: your own *Message yourself* chat, chats where you
+  sent `/enable`, and people you `/allow`. Everything else is neither answered nor recorded.
+- Models get little power by default: Claude can search the web, fetch pages and read files;
+  Codex runs in a read-only sandbox. Loosen this in `config.toml` — and remember that people
+  in a shared chat can drive the agent too.
+- The WhatsApp side uses [neonize](https://github.com/krypton-byte/neonize), an unofficial
+  client for the WhatsApp Web protocol. It is fine for light personal use but not endorsed by
+  WhatsApp, so there is some risk to the account. Give the agent its own number if that worries you.
+
+## Development
+
+```bash
+uv venv && uv pip install -e '.[dev]' && .venv/bin/pytest
+```
+
+MIT licensed.
