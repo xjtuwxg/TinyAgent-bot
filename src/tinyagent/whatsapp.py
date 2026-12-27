@@ -99,7 +99,12 @@ class WhatsApp:
         if not self.login_only:
             threading.Thread(target=self._watch_qr, name="wa-qr", daemon=True).start()
         while True:
-            self.client.connect()          # returns once the client is stopped
+            try:
+                self.client.connect()      # returns once the client is stopped
+            except KeyboardInterrupt:
+                self._quit = True
+            # Ctrl-C and SIGTERM end `connect` the same way a deliberate restart
+            # does, so `_quit` is what tells shutting down from starting over.
             if self._quit or self.failed or self.login_only:
                 return
             log.info("restarting the WhatsApp client")

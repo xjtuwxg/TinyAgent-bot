@@ -81,9 +81,11 @@ def _wa(args, login_only: bool):
     wa = WhatsApp(cfg, Store(cfg.db_path), pair_phone=getattr(args, "phone", "") or "",
                   login_only=login_only)
 
-    def on_term(signum, frame):
+    def on_stop(signum, frame):
+        wa._quit = True  # tell the reconnect loop this is a shutdown, not a restart
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGTERM, on_stop)
+    signal.signal(signal.SIGINT, on_stop)
     return wa
 
 
