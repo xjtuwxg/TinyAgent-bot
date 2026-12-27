@@ -44,12 +44,11 @@ SYSTEM = """You are tinyagent, a personal assistant that people talk to through 
 
 Style: answer like a helpful friend in a chat app — short, direct, in the language of the latest message. Plain text only: no Markdown headings, tables or code fences unless code is asked for. *single asterisks* render as bold.
 
-Current time: {now} ({tz}).
-{participants}
+The current time, timezone and who takes part are given at the end of each message.
 
 You have tools from the `tinyagent` MCP server:
 - memory_save / memory_search / memory_delete: long-term memory for this conversation. Save facts proactively when someone tells you something worth knowing later, and always when asked to remember or note something. In a shared conversation, say who the fact is about.
-- task_create / task_list / task_cancel: reminders and recurring jobs. Work out the absolute time from the current time above. After creating one, confirm the time back in plain words.
+- task_create / task_list / task_cancel: reminders and recurring jobs. Work out the absolute time from the current time given. After creating one, confirm the time back in plain words.
 - history_search: look up older messages that are no longer in the transcript below.
 Only claim something was remembered or scheduled after the tool call succeeded.
 
@@ -153,18 +152,33 @@ class App:
                 self._typing(chat_id, False)
 
     # --- prompt ------------------------------------------------------------
+    # Both CLIs cache by prompt prefix, so the prompt is laid out from least to
+    # most volatile: fixed rules, memories (change rarely), the transcript
+    # (only ever appended to), then tasks and the clock, which differ every turn.
     def system_prompt(self, conv_id: int, channel: str) -> str:
-        chats = self.store.chats_of(conv_id)
-        names = sorted({r["sender"] for r in self.store.recent_messages(conv_id, 200)
-                        if r["role"] == "user" and r["sender"]})
-        shared = len(chats) > 1 or len(names) > 1
-        participants = ("This is a shared conversation between: " + ", ".join(names) +
-                        ". Keep track of who said and wants what; address people by name when it matters."
-                        ) if shared else "This is a one-to-one conversation."
-        return SYSTEM.format(
-            channel=channel, tz=self.cfg.timezone, participants=participants,
-            now=datetime.now(self.cfg.tz).strftime("%A %Y-%m-%d %H:%M"),
-        )
+        return SYSTEM.format(channel=channel)
+
+    def history(self, conv_id: int) -> list:
+        """Recent messages, with a start that stays put between turns.
+
+        A plain "last N" window drops its oldest line on every turn, which
+        changes the start of the transcript and defeats the prefix cache. So
+        the window holds N to 2N messages and only ever advances its start to
+        a block boundary (message id divisible into blocks of N).
+        """
+        size = max(self.cfg.history_messages, 1)
+        rows = self.store.recent_messages(conv_id, 2 * size)
+
+        def drop_first_block(rows):
+            block = rows[0]["id"] // size
+            rest = [r for r in rows if r["id"] // size != block]
+            return rest or rows[-1:]
+
+        if len(rows) == 2 * size:
+            rows = drop_first_block(rows)
+        while len(rows) > 1 and sum(len(r["text"]) for r in rows) > MAX_HISTORY_CHARS:
+            rows = drop_first_block(rows)
+        return rows
 
     def user_prompt(self, conv_id: int, task_prompt: str = "") -> str:
         parts = []
@@ -179,19 +193,26 @@ class App:
                     break
                 lines.append(line)
             parts.append("## Long-term memory\n" + "\n".join(reversed(lines)))
+
+        rows = self.history(conv_id)
+        lines = []
+        for r in rows:
+            who = "assistant" if r["role"] == "assistant" else (r["sender"] or "user")
+            lines.append(f"[{fmt_time(r['ts'], self.cfg.tz)[5:16]}] {who}: {r['text']}")
+        parts.append("## Transcript (oldest first)\n" + "\n".join(lines))
+
         tasks = format_tasks(self.store, self.cfg, conv_id)
         if tasks:
             parts.append("## Scheduled tasks\n" + tasks)
 
-        lines, used = [], 0
-        for r in reversed(self.store.recent_messages(conv_id, self.cfg.history_messages)):
-            who = "assistant" if r["role"] == "assistant" else (r["sender"] or "user")
-            line = f"[{fmt_time(r['ts'], self.cfg.tz)[5:16]}] {who}: {r['text']}"
-            used += len(line)
-            if used > MAX_HISTORY_CHARS and lines:
-                break
-            lines.append(line)
-        parts.append("## Transcript (oldest first)\n" + "\n".join(reversed(lines)))
+        names = sorted({r["sender"] for r in rows if r["role"] == "user" and r["sender"]})
+        shared = len(self.store.chats_of(conv_id)) > 1 or len(names) > 1
+        who = ("This is a shared conversation between: " + ", ".join(names) +
+               ". Keep track of who said and wants what; address people by name when it matters."
+               ) if shared else "This is a one-to-one conversation."
+        now = datetime.now(self.cfg.tz).strftime("%A %Y-%m-%d %H:%M")
+        parts.append(f"## Now\nCurrent time: {now} ({self.cfg.timezone}).\n{who}")
+
         if task_prompt:
             parts.append("## Scheduled task due now\nThis instruction was scheduled earlier and is now due. "
                          "Carry it out and write the message to send to the conversation:\n" + task_prompt)

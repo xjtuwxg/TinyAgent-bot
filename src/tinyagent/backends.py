@@ -94,6 +94,7 @@ def run_claude(cfg: Config, req: Request) -> str:
         raise BackendError((proc.stderr or proc.stdout).strip()[-500:] or f"exit {proc.returncode}") from None
     if isinstance(data, list):  # some versions emit the whole event array
         data = next((e for e in reversed(data) if e.get("type") == "result"), {})
+    log.debug("claude usage: %s", data.get("usage"))
     text = (data.get("result") or "").strip()
     if data.get("is_error") or not text:
         raise BackendError(text or data.get("subtype") or f"exit {proc.returncode}")
@@ -107,7 +108,7 @@ def run_codex(cfg: Config, req: Request) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "last.txt"
         cmd = [
-            c.bin, "exec", "--skip-git-repo-check", "--ephemeral",
+            c.bin, "exec", "--skip-git-repo-check", "--ephemeral", "--json",
             "-C", str(cfg.workspace), "-s", c.sandbox, "-o", str(out),
             "-c", f"mcp_servers.tinyagent.command={json.dumps(exe)}",
             "-c", f"mcp_servers.tinyagent.args={json.dumps(args)}",
@@ -133,6 +134,10 @@ def run_codex(cfg: Config, req: Request) -> str:
         cmd.append("-")
         proc = _run(cmd, f"{req.system}\n\n---\n\n{req.prompt}", cfg)
         text = out.read_text().strip() if out.exists() else ""
+    for line in reversed(proc.stdout.splitlines()):  # event stream; the answer is in `out`
+        if '"turn.completed"' in line:
+            log.debug("codex usage: %s", line[:300])
+            break
     if proc.returncode != 0 or not text:
         raise BackendError((proc.stderr or proc.stdout).strip()[-500:] or f"exit {proc.returncode}")
     return text

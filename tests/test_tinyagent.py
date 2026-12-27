@@ -67,7 +67,7 @@ def test_group_records_everything_but_answers_only_trigger(env):
     assert len(sent) == 1
     conv = store.chat("grp")["conv_id"]
     assert "Ann: dinner friday?" in app.user_prompt(conv)
-    assert "shared conversation between: Ann, Xiao" in app.system_prompt(conv, "WhatsApp")
+    assert "shared conversation between: Ann, Xiao" in app.user_prompt(conv)
 
 
 def test_share_and_join_merge_two_chats(env):
@@ -165,6 +165,30 @@ def test_mcp_protocol(env):
     assert {t["name"] for t in replies[1]["result"]["tools"]} >= {"memory_save", "task_create"}
     assert replies[3]["result"]["isError"] is True
     assert store.memories(conv)[0]["author"] == "Ann"
+
+
+def test_prompt_prefix_is_stable_between_turns(env):
+    """What precedes the new message must not change, or the CLIs' prompt cache misses."""
+    cfg, store, app, _ = env
+    cfg.history_messages = 4
+    app.handle(msg("me", "Xiao", "first", is_self_chat=True, is_owner=True))
+    conv = store.chat("me")["conv_id"]
+    store.add_memory(conv, "Xiao", "likes tea")
+    assert app.system_prompt(conv, "WhatsApp") == app.system_prompt(conv, "WhatsApp")
+    assert "Current time" not in app.system_prompt(conv, "WhatsApp")
+
+    def transcript():
+        return app.user_prompt(conv).split("## Now")[0]
+
+    stable = 0
+    for i in range(30):
+        before = transcript()
+        store.add_message(conv, "user", "Xiao", f"message {i}")
+        after = transcript()
+        stable += after.startswith(before.rstrip("\n"))
+        assert 1 <= len(app.history(conv)) < 2 * cfg.history_messages
+        assert f"message {i}" in after
+    assert stable >= 20  # the window start only moves once per block of messages
 
 
 def test_split_text():
