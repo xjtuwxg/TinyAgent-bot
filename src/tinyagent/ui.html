@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinyagent</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #16181d; --muted: #667085; --line: #e4e7ec;
+    --brand: #4f46e5; --brand-soft: #eef2ff; --teal: #0f9f8f; --ok: #12805c; --ok-soft: #e7f6ef;
+    --warn: #b45309; --warn-soft: #fff4e0; --bad: #b42318; --bad-soft: #fdecea; --field: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #181b21; --ink: #eceef2; --muted: #98a2b3; --line: #2a2f38;
+      --brand: #8b93ff; --brand-soft: #23264a; --teal: #2dd4bf; --ok: #4ade80; --ok-soft: #14301f;
+      --warn: #fbbf24; --warn-soft: #3a2c0c; --bad: #f87171; --bad-soft: #3b1614; --field: #11141a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  header svg { width: 44px; height: 44px; flex: none; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .grow { flex: 1; min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 18px; margin-bottom: 14px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .card > p.lead { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+          font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .steps li { display: flex; gap: 10px; align-items: flex-start; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center;
+         font-size: 13px; font-weight: 700; background: var(--line); color: var(--muted); margin-top: 1px; }
+  .dot.done { background: var(--ok); color: #fff; }
+  .steps b { display: block; }
+  .steps span { color: var(--muted); font-size: 14px; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
+  .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin: 3px 0 0; }
+  input[type=text], input[type=password], input[type=number], input[type=tel], select {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--field); color: var(--ink); font: inherit; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  button { font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 9px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #0f1115; } }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .55; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
+  .note { font-size: 14px; color: var(--muted); }
+  .msg { font-size: 14px; }
+  .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad); }
+  .qr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .qr .code { width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px;
+              border: 1px solid var(--line); line-height: 0; }
+  .qr .code svg { width: 100%; height: auto; display: block; }
+  .qr ol { margin: 0; padding-left: 20px; flex: 1; min-width: 220px; }
+  .bigcode { font: 700 26px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em;
+             background: var(--brand-soft); color: var(--brand); padding: 10px 14px; border-radius: 10px;
+             display: inline-block; margin-top: 10px; }
+  .list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .item:first-child { border-top: 0; }
+  .item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .name small { color: var(--muted); display: block; font-size: 12.5px; }
+  .item select { width: auto; flex: none; padding: 6px 8px; }
+  .item.off .name { color: var(--muted); }
+  .choice { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+            margin-top: 8px; cursor: pointer; align-items: flex-start; }
+  .choice input { margin-top: 4px; accent-color: var(--brand); }
+  .choice.on { border-color: var(--brand); background: var(--brand-soft); }
+  .choice b { display: block; } .choice span { color: var(--muted); font-size: 13.5px; }
+  .choice.risk.on { border-color: var(--bad); background: var(--bad-soft); }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-top: 12px; }
+  .check input { width: 17px; height: 17px; accent-color: var(--brand); }
+  details { border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 10px; }
+  details:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  summary small { color: var(--muted); font-weight: 400; }
+  .sub-h { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+           margin: 14px 0 6px; font-weight: 700; }
+  .line { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 14px; }
+  .line .t { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .line button { padding: 2px 8px; font-size: 12.5px; flex: none; }
+  .bubble { padding: 7px 10px; border-radius: 10px; background: var(--bg); margin: 5px 0; font-size: 14px;
+            white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble.a { background: var(--brand-soft); }
+  .bubble small { color: var(--muted); display: block; font-size: 12px; }
+  .hide { display: none !important; }
+  .lang { background: none; border: 0; color: var(--muted); padding: 4px 6px; font-weight: 500; }
+  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 22px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs>
+      <rect width="256" height="256" rx="60" fill="url(#g)"/>
+      <path d="M72 58h112a30 30 0 0 1 30 30v62a30 30 0 0 1-30 30h-62l-40 32v-32H72a30 30 0 0 1-30-30V88a30 30 0 0 1 30-30z" fill="#fff"/>
+      <path d="M84 96l30 23-30 23" fill="none" stroke="#4f46e5" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="130" y="134" width="46" height="15" rx="7.5" fill="#2dd4bf"/></svg>
+    <div class="grow"><h1>tinyagent</h1><div class="sub" id="sub"></div></div>
+    <span class="pill warn" id="status"></span>
+    <button class="lang" id="lang" type="button"></button>
+  </header>
+
+  <section class="card" id="c-steps">
+    <h2 data-t="steps_title"></h2>
+    <ul class="steps" id="steps"></ul>
+  </section>
+
+  <section class="card" id="c-wa">
+    <h2>WhatsApp</h2>
+    <div id="wa-linked" class="hide">
+      <p class="lead" id="wa-who"></p>
+      <button class="danger" id="wa-unlink" type="button" data-t="unlink"></button>
+    </div>
+    <div id="wa-pair" class="hide">
+      <p class="lead" data-t="pair_lead"></p>
+      <div class="qr">
+        <div class="code" id="qr"></div>
+        <ol>
+          <li data-t="pair_1"></li><li data-t="pair_2"></li><li data-t="pair_3"></li>
+        </ol>
+      </div>
+      <details style="margin-top:16px">
+        <summary data-t="pair_code_title"></summary>
+        <p class="note" data-t="pair_code_lead"></p>
+        <div class="row" style="margin-top:6px">
+          <input type="tel" id="phone" placeholder="15551234567" style="max-width:220px" autocomplete="off">
+          <button type="button" id="pair-btn" data-t="pair_code_btn"></button>
+        </div>
+        <div id="pair-out"></div>
+      </details>
+      <p class="note" style="margin-top:14px" data-t="wa_risk"></p>
+    </div>
+    <p class="note hide" id="wa-wait" data-t="wa_wait"></p>
+  </section>
+
+  <section class="card" id="c-chats">
+    <h2 data-t="chats_title"></h2>
+    <p class="lead" data-t="chats_lead"></p>
+    <div class="list" id="chats"></div>
+    <div class="row"><button type="button" id="chats-more" class="hide"></button></div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="model_title"></h2>
+    <p class="lead" id="model-lead"></p>
+    <label for="backend" data-t="backend"></label>
+    <select id="backend"></select>
+    <label data-t="perm"></label>
+    <div id="perms"></div>
+    <p class="hint" data-t="perm_note"></p>
+    <div class="row">
+      <button class="primary" type="button" id="model-save" data-t="save"></button>
+      <button type="button" id="model-test" data-t="model_test"></button>
+      <span class="msg" id="model-msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="mail_title"></h2>
+    <p class="lead" data-t="mail_lead"></p>
+    <label class="check"><input type="checkbox" id="mail-on"><span data-t="mail_on"></span></label>
+    <div class="two">
+      <div><label for="mail-user" data-t="mail_user"></label><input type="text" id="mail-user" autocomplete="off" placeholder="agent@gmail.com"></div>
+      <div><label for="mail-pass" data-t="mail_pass"></label><input type="password" id="mail-pass" autocomplete="new-password">
+        <p class="hint" data-t="mail_pass_hint"></p></div>
+      <div><label for="mail-target" data-t="mail_target"></label><select id="mail-target"></select></div>
+      <div><label for="mail-lang" data-t="mail_lang"></label><input type="text" id="mail-lang" placeholder="Chinese"></div>
+    </div>
+    <label for="mail-senders" data-t="mail_senders"></label>
+    <input type="text" id="mail-senders" placeholder="@school.org, teacher@example.com">
+    <label class="check"><input type="checkbox" id="mail-remind"><span data-t="mail_remind"></span></label>
+    <div class="row">
+      <button class="primary" type="button" id="mail-save" data-t="save"></button>
+      <button type="button" id="mail-test" data-t="mail_test"></button>
+      <span class="msg" id="mail-msg"></span>
+    </div>
+    <p class="hint" id="mail-status"></p>
+  </section>
+
+  <section class="card">
+    <h2 data-t="gen_title"></h2>
+    <div class="two">
+      <div><label for="trigger" data-t="trigger"></label><input type="text" id="trigger"><p class="hint" data-t="trigger_hint"></p></div>
+      <div><label for="prefix" data-t="prefix"></label><input type="text" id="prefix"><p class="hint" data-t="prefix_hint"></p></div>
+      <div><label for="tz" data-t="tz"></label><input type="text" id="tz" placeholder="America/Chicago"></div>
+      <div><label for="idle" data-t="idle"></label><input type="number" id="idle" min="0" step="1"><p class="hint" data-t="idle_hint"></p></div>
+    </div>
+    <div class="row">
+      <button class="primary" type="button" id="gen-save" data-t="save"></button>
+      <span class="msg" id="gen-msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="data_title"></h2>
+    <p class="lead" data-t="data_lead"></p>
+    <div id="sessions"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+
+<script>
+"use strict";
+const T = {
+  en: {
+    sub_ok: "Running", st_ok: "Working", st_setup: "Setup needed", st_off: "WhatsApp offline",
+    steps_title: "Getting started",
+    s_model: "A model to answer", s_model_ok: "Using {0}.", s_model_no: "No signed-in claude or codex command was found on this machine.",
+    s_wa: "WhatsApp linked", s_wa_ok: "Linked as +{0}.", s_wa_no: "Scan the code below with your phone.",
+    s_chat: "A chat switched on", s_chat_ok: "{0} chat(s) on. Try it: send a message in “Message yourself”.", s_chat_no: "Pick where the agent should answer, below.",
+    unlink: "Unlink this device", unlink_confirm: "Unlink tinyagent from WhatsApp? It stops answering until you link it again.",
+    wa_as: "Linked as +{0}{1}. The agent answers in the chats switched on below.",
+    pair_lead: "Link tinyagent to your WhatsApp, the same way you would link WhatsApp Web.",
+    pair_1: "On your phone open WhatsApp → Settings → Linked devices.", pair_2: "Tap “Link a device”.", pair_3: "Point the camera at this code. It refreshes by itself.",
+    pair_code_title: "Can't scan? Use a code instead", pair_code_lead: "Enter your WhatsApp number with country code, digits only. On the phone choose “Link with phone number instead” and type the code shown here.",
+    pair_code_btn: "Get code", pair_code_ok: "Type this code on your phone:",
+    wa_risk: "tinyagent connects through an unofficial WhatsApp client. Fine for light personal use, but not endorsed by WhatsApp — a separate number avoids any risk to your main account.",
+    wa_wait: "Connecting to WhatsApp…",
+    chats_title: "Where the agent works", chats_lead: "It answers only in chats that are switched on, and neither reads nor records the others.",
+    m_off: "Off", m_trigger: "When mentioned ({0})", m_always: "Every message",
+    k_self: "Your private chat with the agent", k_group: "Group", k_person: "Person",
+    more: "Show all {0} groups", less: "Show fewer", no_chats: "Link WhatsApp first; your chats appear here.",
+    model_title: "Model and permissions", model_lead_ok: "Installed here: {0}.", model_lead_no: "Neither claude nor codex is installed and signed in on this machine.",
+    backend: "Answer with", b_auto: "Automatic (first that works)", b_missing: " — not installed",
+    perm: "What the model may do on this computer",
+    p_read: "Look, don't touch", p_read_d: "Search the web and read files. Cannot change anything. Recommended.",
+    p_write: "Write in its own folder", p_write_d: "Can also create files in the agent's workspace folder.",
+    p_net: "…and use the network", p_net_d: "Its commands may download and upload. Needed to install things or fetch data.",
+    p_full: "Full access", p_full_d: "No limits: any command, any file. Anyone who can message the agent can then run anything here.",
+    perm_note: "The levels in between apply to Codex. With Claude, writing files and running commands need full access.",
+    full_confirm: "Full access lets anyone who can message the agent run any command on this computer. Switch it on?",
+    save: "Save", saved: "Saved.", model_test: "Test the model", testing: "Asking… this can take a minute.",
+    mail_title: "Email summaries", mail_lead: "Give the agent its own mailbox and forward to it. Each new email is summarised into one chat, with reminders for the dates in it.",
+    mail_on: "Watch the mailbox", mail_user: "Mailbox address", mail_pass: "App password", mail_pass_hint: "A 16-letter app password from Google, not the account password.", mail_pass_saved: "saved — leave empty to keep",
+    mail_target: "Post summaries in", mail_none: "— choose a chat —", mail_lang: "Language of summaries", mail_senders: "Only from these senders (optional, comma separated)",
+    mail_remind: "Create reminders for deadlines and events", mail_test: "Test sign-in",
+    mail_last: "Last check: {0}.", mail_err: "Last check failed: {0}",
+    gen_title: "General", trigger: "Word that calls the agent in groups", trigger_hint: "In chats set to “when mentioned”.",
+    prefix: "Start of every reply", prefix_hint: "Tells its messages apart from yours.", tz: "Time zone", idle: "Start fresh after hours of silence", idle_hint: "0 = never.",
+    data_title: "What it knows", data_lead: "Sessions with their memories, reminders and recent messages.",
+    sess: "Session {0}", sess_meta: "{0} messages · {1} memories · {2} reminders · last {3}",
+    h_mem: "Memories", h_tasks: "Reminders and tasks", h_topics: "Topics", h_msgs: "Recent messages", none: "Nothing yet.", del: "Delete", loading: "Loading…",
+    foot: "tinyagent {0} · data in ~/.tinyagent", err: "Something went wrong: {0}",
+  },
+  zh: {
+    sub_ok: "运行中", st_ok: "工作正常", st_setup: "需要设置", st_off: "WhatsApp 未连接",
+    steps_title: "开始使用",
+    s_model: "用来回答的模型", s_model_ok: "正在使用 {0}。", s_model_no: "这台机器上没有找到已登录的 claude 或 codex 命令。",
+    s_wa: "关联 WhatsApp", s_wa_ok: "已关联 +{0}。", s_wa_no: "用手机扫下面的二维码。",
+    s_chat: "打开至少一个聊天", s_chat_ok: "已打开 {0} 个聊天。试试看：在“给自己发消息”里发一句话。", s_chat_no: "在下面选择让它在哪里回答。",
+    unlink: "解除关联", unlink_confirm: "解除 tinyagent 与 WhatsApp 的关联？重新关联之前它不会再回复。",
+    wa_as: "已关联 +{0}{1}。它会在下面已打开的聊天里回答。",
+    pair_lead: "把 tinyagent 关联到你的 WhatsApp，和关联 WhatsApp 网页版是一样的操作。",
+    pair_1: "在手机上打开 WhatsApp → 设置 → 已关联的设备。", pair_2: "点“关联新设备”。", pair_3: "用摄像头对准这个二维码。它会自动刷新。",
+    pair_code_title: "扫不了？改用配对码", pair_code_lead: "输入带国家码的 WhatsApp 号码，只填数字。在手机上选“改用手机号关联”，输入这里显示的配对码。",
+    pair_code_btn: "获取配对码", pair_code_ok: "在手机上输入这个配对码：",
+    wa_risk: "tinyagent 通过非官方的 WhatsApp 客户端连接。个人低频使用一般没问题，但不受 WhatsApp 官方支持；用一个单独的号码可以避免主账号受影响。",
+    wa_wait: "正在连接 WhatsApp…",
+    chats_title: "让它在哪里工作", chats_lead: "它只在已打开的聊天里回答，其他聊天既不读取也不记录。",
+    m_off: "关闭", m_trigger: "被提到时（{0}）", m_always: "每条消息",
+    k_self: "你和它的私聊", k_group: "群", k_person: "联系人",
+    more: "显示全部 {0} 个群", less: "收起", no_chats: "先关联 WhatsApp，你的聊天会出现在这里。",
+    model_title: "模型与权限", model_lead_ok: "本机已安装：{0}。", model_lead_no: "这台机器上没有安装并登录 claude 或 codex。",
+    backend: "用哪个模型回答", b_auto: "自动（用第一个可用的）", b_missing: " — 未安装",
+    perm: "模型在这台电脑上能做什么",
+    p_read: "只看不动", p_read_d: "可以联网搜索和读文件，不能改任何东西。推荐。",
+    p_write: "可以在自己的文件夹里写", p_write_d: "还能在它的工作目录里创建文件。",
+    p_net: "……并且可以联网", p_net_d: "它运行的命令可以下载和上传。安装东西或抓取数据时需要。",
+    p_full: "完全访问", p_full_d: "没有限制：任何命令、任何文件。此时任何能给它发消息的人都能在这台机器上运行任何东西。",
+    perm_note: "中间两档只对 Codex 生效。使用 Claude 时，写文件和运行命令需要“完全访问”。",
+    full_confirm: "“完全访问”意味着任何能给它发消息的人都能在这台电脑上运行任何命令。确定要打开吗？",
+    save: "保存", saved: "已保存。", model_test: "测试模型", testing: "正在提问……可能需要一分钟。",
+    mail_title: "邮件摘要", mail_lead: "给它一个专用邮箱，把邮件转发过去。每封新邮件会被总结后发到一个聊天里，并为其中的日期建提醒。",
+    mail_on: "监控邮箱", mail_user: "邮箱地址", mail_pass: "应用专用密码", mail_pass_hint: "Google 生成的 16 位应用专用密码，不是账号的登录密码。", mail_pass_saved: "已保存 — 留空则不修改",
+    mail_target: "摘要发到", mail_none: "— 选择一个聊天 —", mail_lang: "摘要使用的语言", mail_senders: "只处理这些发件人（可选，逗号分隔）",
+    mail_remind: "为截止日期和活动自动建提醒", mail_test: "测试登录",
+    mail_last: "上次检查：{0}。", mail_err: "上次检查失败：{0}",
+    gen_title: "通用", trigger: "在群里呼叫它的词", trigger_hint: "用于设为“被提到时”的聊天。",
+    prefix: "每条回复的开头", prefix_hint: "用来区分它的消息和你的消息。", tz: "时区", idle: "沉默多少小时后开启新上下文", idle_hint: "0 表示从不。",
+    data_title: "它知道什么", data_lead: "各个会话的记忆、提醒和最近的消息。",
+    sess: "会话 {0}", sess_meta: "{0} 条消息 · {1} 条记忆 · {2} 个提醒 · 最近 {3}",
+    h_mem: "记忆", h_tasks: "提醒和任务", h_topics: "话题", h_msgs: "最近的消息", none: "暂无。", del: "删除", loading: "加载中……",
+    foot: "tinyagent {0} · 数据在 ~/.tinyagent", err: "出错了：{0}",
+  },
+};
+let lang = localStorage.getItem("ta_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+const t = (key, ...args) => (T[lang][key] ?? key).replace(/\{(\d)\}/g, (_, i) => args[i] ?? "");
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+let state = null, showAllChats = false, formsLoaded = false;
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: "POST", body: JSON.stringify(body),
+    headers: {"Content-Type": "application/json", "X-Tinyagent": "1"}};
+  const res = await fetch(path, opt);
+  if (res.status === 401) { document.body.textContent = await res.text(); throw new Error("401"); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+function say(id, text, ok) { const m = $(id); m.textContent = text; m.className = "msg " + (ok ? "ok" : "bad"); }
+async function run(btn, msgId, fn) {
+  btn.disabled = true;
+  try { const text = await fn(); say(msgId, text || t("saved"), true); }
+  catch (e) { say(msgId, t("err", e.message), false); }
+  finally { btn.disabled = false; }
+  refresh();
+}
+
+function staticText() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
+  $("lang").textContent = lang === "zh" ? "English" : "中文";
+}
+
+const LEVELS = {
+  read:  {"codex.sandbox": "read-only", "codex.network_access": false, "claude.allowed_tools": "WebSearch,WebFetch,Read"},
+  write: {"codex.sandbox": "workspace-write", "codex.network_access": false, "claude.allowed_tools": "WebSearch,WebFetch,Read"},
+  net:   {"codex.sandbox": "workspace-write", "codex.network_access": true, "claude.allowed_tools": "WebSearch,WebFetch,Read"},
+  full:  {"codex.sandbox": "danger-full-access", "codex.network_access": true, "claude.allowed_tools": "WebSearch,WebFetch,Read,Write,Edit,Bash"},
+};
+function currentLevel(s) {
+  if (s["codex.sandbox"] === "danger-full-access") return "full";
+  if (s["codex.sandbox"] === "workspace-write") return s["codex.network_access"] ? "net" : "write";
+  return "read";
+}
+function drawPerms(level) {
+  const box = $("perms"); box.replaceChildren();
+  for (const key of ["read", "write", "net", "full"]) {
+    const lab = el("label", "choice" + (key === "full" ? " risk" : "") + (key === level ? " on" : ""));
+    const r = el("input"); r.type = "radio"; r.name = "perm"; r.value = key; r.checked = key === level;
+    r.addEventListener("change", () => drawPerms(key));
+    const body = el("div"); body.append(el("b", "", t("p_" + key)), el("span", "", t("p_" + key + "_d")));
+    lab.append(r, body); box.append(lab);
+  }
+}
+
+function fillForms(s) {
+  const st = s.settings;
+  const sel = $("backend"); sel.replaceChildren();
+  for (const b of ["auto", "claude", "codex"]) {
+    const o = el("option", "", b === "auto" ? t("b_auto") : b + (s.backends.installed.includes(b) ? "" : t("b_missing")));
+    o.value = b; sel.append(o);
+  }
+  sel.value = ["auto", "claude", "codex"].includes(st.backend) ? st.backend : "auto";
+  drawPerms(currentLevel(st));
+  $("mail-on").checked = st["mail.enabled"]; $("mail-user").value = st["mail.user"];
+  $("mail-pass").value = ""; $("mail-pass").placeholder = s.mail.has_password ? t("mail_pass_saved") : "";
+  $("mail-lang").value = st["mail.language"]; $("mail-senders").value = st["mail.senders"].join(", ");
+  $("mail-remind").checked = st["mail.reminders"];
+  $("trigger").value = st.trigger; $("prefix").value = st.reply_prefix; $("tz").value = st.timezone;
+  $("idle").value = st.auto_new_hours;
+}
+
+function drawSteps(s) {
+  const model = s.backends.order[0], wa = s.whatsapp.linked === true, on = s.chats.filter(c => c.mode !== "off").length;
+  const rows = [
+    [!!model, t("s_model"), model ? t("s_model_ok", s.backends.order.join(" → ")) : t("s_model_no")],
+    [wa, t("s_wa"), wa ? t("s_wa_ok", s.whatsapp.number) : t("s_wa_no")],
+    [on > 0, t("s_chat"), on > 0 ? t("s_chat_ok", on) : t("s_chat_no")],
+  ];
+  const ul = $("steps"); ul.replaceChildren();
+  rows.forEach(([done, title, text], i) => {
+    const li = el("li"); const body = el("div");
+    body.append(el("b", "", title), el("span", "", text));
+    li.append(el("div", "dot" + (done ? " done" : ""), done ? "✓" : String(i + 1)), body); ul.append(li);
+  });
+  const ready = rows.every(r => r[0]);
+  const pill = $("status");
+  pill.className = "pill " + (ready && s.whatsapp.connected ? "ok" : ready ? "bad" : "warn");
+  pill.textContent = ready && s.whatsapp.connected ? t("st_ok") : ready ? t("st_off") : t("st_setup");
+  $("sub").textContent = t("sub_ok") + " · " + (s.backends.order[0] || "—");
+}
+
+let lastQr = "";
+function drawWhatsApp(s) {
+  const w = s.whatsapp;
+  $("wa-linked").classList.toggle("hide", w.linked !== true);
+  $("wa-pair").classList.toggle("hide", w.linked !== false);
+  $("wa-wait").classList.toggle("hide", w.linked !== null);
+  if (w.linked === true) $("wa-who").textContent = t("wa_as", w.number, w.name ? " (" + w.name + ")" : "");
+  if (w.linked === false && w.qr !== lastQr) {
+    lastQr = w.qr;
+    // The SVG is drawn by our own server from the pairing data, not from any chat content.
+    $("qr").innerHTML = w.qr;
+  }
+  if (w.linked === false && w.pair_code) showPairCode(w.pair_code);
+}
+function showPairCode(code) {
+  const out = $("pair-out"); out.replaceChildren(el("p", "note", t("pair_code_ok")), el("div", "bigcode", code));
+}
+
+function drawChats(s) {
+  const box = $("chats"); box.replaceChildren();
+  const all = s.chats, on = all.filter(c => c.mode !== "off" || c.kind === "self");
+  const hidden = all.length - on.length;
+  const shown = showAllChats ? all : on;
+  if (!all.length) box.append(el("div", "item note", t("no_chats")));
+  for (const c of shown) {
+    const row = el("div", "item" + (c.mode === "off" ? " off" : ""));
+    const name = el("div", "name", c.name);
+    name.append(el("small", "", t("k_" + c.kind)));
+    const sel = el("select");
+    for (const m of ["off", "trigger", "always"]) {
+      const o = el("option", "", t("m_" + m, s.settings.trigger)); o.value = m; sel.append(o);
+    }
+    sel.value = c.mode;
+    sel.addEventListener("change", async () => {
+      sel.disabled = true;
+      try { await api("/api/chat", {chat_id: c.chat_id, mode: sel.value, name: c.name}); }
+      catch (e) { alert(t("err", e.message)); }
+      refresh();
+    });
+    row.append(name, sel); box.append(row);
+  }
+  const more = $("chats-more");
+  more.classList.toggle("hide", hidden === 0 && !showAllChats);
+  more.textContent = showAllChats ? t("less") : t("more", all.filter(c => c.kind === "group").length);
+
+  const target = $("mail-target"), keep = document.activeElement === target ? target.value : s.mail.target;
+  target.replaceChildren();
+  const none = el("option", "", t("mail_none")); none.value = ""; target.append(none);
+  for (const c of all.filter(c => c.mode !== "off")) { const o = el("option", "", c.name); o.value = c.chat_id; target.append(o); }
+  target.value = keep;
+}
+
+function drawMeta(s) {
+  $("model-lead").textContent = s.backends.installed.length ? t("model_lead_ok", s.backends.installed.join(", ")) : t("model_lead_no");
+  $("mail-status").textContent = s.mail.last_error ? t("mail_err", s.mail.last_error) : s.mail.last_check ? t("mail_last", s.mail.last_check) : "";
+  $("foot").textContent = t("foot", s.version);
+}
+
+const openSessions = new Set();
+function drawSessions(s) {
+  const box = $("sessions");
+  const ids = s.sessions.map(x => x.id).join(",");
+  if (box.dataset.ids === ids + lang) return;  // keep expanded panels as they are
+  box.dataset.ids = ids + lang; box.replaceChildren();
+  if (!s.sessions.length) box.append(el("p", "note", t("none")));
+  for (const x of s.sessions) {
+    const d = el("details"); const sum = el("summary", "", t("sess", x.id) + " ");
+    const names = s.chats.filter(c => c.session === x.id).map(c => c.name).join(", ");
+    sum.append(el("small", "", (names ? names + " · " : "") + t("sess_meta", x.messages, x.memories, x.tasks, x.last)));
+    const body = el("div"); d.append(sum, body);
+    d.addEventListener("toggle", () => { if (d.open) { openSessions.add(x.id); loadSession(x.id, body); } else openSessions.delete(x.id); });
+    if (openSessions.has(x.id)) d.open = true;
+    box.append(d);
+  }
+}
+async function loadSession(id, body) {
+  body.replaceChildren(el("p", "note", t("loading")));
+  let d; try { d = await api("/api/session?id=" + id); } catch (e) { body.replaceChildren(el("p", "msg bad", t("err", e.message))); return; }
+  body.replaceChildren();
+  const section = (title, items, draw) => { body.append(el("div", "sub-h", title)); if (!items.length) body.append(el("p", "note", t("none"))); items.forEach(draw); };
+  const removable = (text, action, payload) => {
+    const line = el("div", "line"); const b = el("button", "danger", t("del")); b.type = "button";
+    b.addEventListener("click", async () => { b.disabled = true; try { await api(action, payload); } catch (e) { alert(t("err", e.message)); } loadSession(id, body); refresh(); });
+    line.append(el("div", "t", text), b); body.append(line);
+  };
+  section(t("h_mem"), d.memories, m => removable(m.text + "  — " + m.author + ", " + m.date, "/api/memory-delete", {session: id, id: m.id}));
+  section(t("h_tasks"), d.tasks, k => removable((k.cron ? "↻ " + k.cron + " · " : "") + k.next + " — " + k.prompt, "/api/task-delete", {session: id, id: k.id}));
+  if (d.topics.length) section(t("h_topics"), d.topics, p => { const l = el("div", "line"); l.append(el("div", "t", p.name + " (" + p.messages + ")" + (p.summary ? "\n" + p.summary : ""))); body.append(l); });
+  section(t("h_msgs"), d.messages, m => { const b = el("div", "bubble" + (m.role === "assistant" ? " a" : "")); b.append(el("small", "", m.who + " · " + m.time + (m.topic ? " · #" + m.topic : "")), document.createTextNode(m.text)); body.append(b); });
+}
+
+async function refresh() {
+  try { state = await api("/api/state"); } catch (e) { return; }
+  if (!formsLoaded) { fillForms(state); formsLoaded = true; }
+  drawSteps(state); drawWhatsApp(state); drawChats(state); drawMeta(state); drawSessions(state);
+}
+
+$("lang").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; refresh(); });
+$("chats-more").addEventListener("click", () => { showAllChats = !showAllChats; if (state) drawChats(state); });
+$("wa-unlink").addEventListener("click", async () => { if (!confirm(t("unlink_confirm"))) return; try { await api("/api/unlink", {}); } catch (e) { alert(t("err", e.message)); } refresh(); });
+$("pair-btn").addEventListener("click", async () => {
+  const b = $("pair-btn"); b.disabled = true;
+  try { const r = await api("/api/pair", {phone: $("phone").value}); showPairCode(r.code); }
+  catch (e) { $("pair-out").replaceChildren(el("p", "msg bad", t("err", e.message))); }
+  b.disabled = false;
+});
+$("model-save").addEventListener("click", e => {
+  const level = document.querySelector("input[name=perm]:checked").value;
+  if (level === "full" && currentLevel(state.settings) !== "full" && !confirm(t("full_confirm"))) return;
+  run(e.target, "model-msg", async () => { await api("/api/settings", {changes: {backend: $("backend").value, ...LEVELS[level]}}); });
+});
+$("model-test").addEventListener("click", e => { say("model-msg", t("testing"), true); run(e.target, "model-msg", async () => (await api("/api/model-test", {})).message); });
+const mailChanges = () => ({"mail.enabled": $("mail-on").checked, "mail.user": $("mail-user").value, "mail.password": $("mail-pass").value,
+  "mail.language": $("mail-lang").value, "mail.reminders": $("mail-remind").checked,
+  "mail.senders": $("mail-senders").value.split(",").map(x => x.trim()).filter(Boolean)});
+const saveMail = async () => { await api("/api/settings", {changes: mailChanges()}); await api("/api/mail-target", {chat_id: $("mail-target").value}); $("mail-pass").value = ""; };
+$("mail-save").addEventListener("click", e => run(e.target, "mail-msg", async () => { await saveMail(); formsLoaded = false; }));
+$("mail-test").addEventListener("click", e => run(e.target, "mail-msg", async () => { await saveMail(); formsLoaded = false; return (await api("/api/mail-test", {})).message; }));
+$("gen-save").addEventListener("click", e => run(e.target, "gen-msg", async () => {
+  await api("/api/settings", {changes: {trigger: $("trigger").value, reply_prefix: $("prefix").value, timezone: $("tz").value, auto_new_hours: Number($("idle").value || 0)}});
+  formsLoaded = false;
+}));
+
+staticText();
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+</script>
+</body>
+</html>

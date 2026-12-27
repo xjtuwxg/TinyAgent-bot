@@ -96,9 +96,12 @@ def cmd_run(args) -> None:
     wa = _wa(args, login_only=False)
     scheduler = Scheduler(wa.app, ready=lambda: wa.connected)
     scheduler.start()
-    if wa.cfg.mail.enabled:
-        from .mail import MailWatcher
-        MailWatcher(wa.app, ready=lambda: wa.connected).start()
+    from .mail import MailWatcher
+    mail = MailWatcher(wa.app, ready=lambda: wa.connected)
+    mail.start()  # idles until email is switched on in the settings
+    if wa.cfg.web.enabled:
+        from . import web
+        web.serve(web.Hub(wa.cfg, wa.store, wa, mail))
     try:
         wa.run()
     finally:
@@ -197,6 +200,29 @@ def cmd_show(args) -> None:
         who = (r["sender"] or r["role"]) + (f" #{r['topic']}" if r["topic"] else "")
         text = r["text"] if args.full else r["text"].replace("\n", " ")[:200]
         print(f"[{fmt_time(r['ts'], cfg.tz)[5:16]}] {who}: {text}")
+
+
+def cmd_web(args) -> None:
+    """Print the address of the settings page (it is served by `tinyagent run`)."""
+    from . import web
+    from .config import save_settings
+    cfg = load_config()
+    if args.listen:
+        save_settings(cfg, {"web.listen": "tailscale" if args.listen == "tailscale" else "127.0.0.1"})
+        print(f"The settings page will listen on {args.listen} after a restart "
+              "(systemctl --user restart tinyagent).\n")
+    if not cfg.web.enabled:
+        sys.exit("The web UI is switched off ([web] enabled = false in config.toml).")
+    links = web.urls(cfg)
+    print("Open the settings page (the link signs this browser in; keep it private):\n")
+    print(f"  on this machine:   {links[0]}")
+    for link in links[1:]:
+        print(f"  on your tailnet:   {link}")
+    if len(links) == 1:
+        print(f"\nFrom another computer, tunnel it over SSH and open the first link there:\n"
+              f"  ssh -L {cfg.web.port}:127.0.0.1:{cfg.web.port} <this-machine>\n"
+              "or serve it to your own Tailscale devices with:  tinyagent web --listen tailscale")
+    print("\nThe page is served while tinyagent is running (`tinyagent run`, or the service).")
 
 
 def cmd_mail(args) -> None:
@@ -306,6 +332,10 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_chat)
     sub.add_parser("tick", help="run due scheduled tasks once").set_defaults(fn=cmd_tick)
     sub.add_parser("sessions", help="list sessions and the chats in them").set_defaults(fn=cmd_sessions)
+    p = sub.add_parser("web", help="print the address of the settings page")
+    p.add_argument("--listen", choices=["local", "tailscale"],
+                   help="serve the page on this machine only, or also to your tailnet")
+    p.set_defaults(fn=cmd_web)
     sub.add_parser("mail", help="check the mailbox login and show the newest subjects").set_defaults(fn=cmd_mail)
     p = sub.add_parser("show", help="show a session's memories, tasks and recent messages")
     p.add_argument("session", type=int)

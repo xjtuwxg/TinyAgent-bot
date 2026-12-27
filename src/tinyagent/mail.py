@@ -102,6 +102,8 @@ class MailWatcher:
     def __init__(self, app: App, ready=lambda: True):
         self.app, self.cfg, self.store, self.ready = app, app.cfg, app.store, ready
         self._stop = threading.Event()
+        self.last_check = 0.0
+        self.last_error = ""
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self.loop, name="mail", daemon=True)
@@ -112,15 +114,26 @@ class MailWatcher:
         self._stop.set()
 
     def loop(self) -> None:
-        log.info("watching %s on %s every %ss", self.cfg.mail.user, self.cfg.mail.host,
-                 self.cfg.mail.interval)
+        # Runs for the life of the process and reads the settings each round, so
+        # email can be switched on or re-pointed from the web UI without a restart.
+        announced = ""
         while not self._stop.wait(max(self.cfg.mail.interval, 30)):
+            m = self.cfg.mail
+            if not (m.enabled and m.user and m.password):
+                announced = ""
+                continue
+            if announced != m.user:
+                log.info("watching %s on %s every %ss", m.user, m.host, m.interval)
+                announced = m.user
             if not self.ready() or not self.store.kv_get("mail:chat"):
                 continue  # keep mail unread until there is somewhere to post it
             try:
                 self.poll()
+                self.last_error = ""
             except Exception as exc:
+                self.last_error = str(exc)
                 log.warning("mail check failed: %s", exc)
+            self.last_check = time.time()
 
     # --- IMAP ----------------------------------------------------------------
     def connect(self) -> imaplib.IMAP4_SSL:

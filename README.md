@@ -24,6 +24,7 @@
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
 - 📧 **Email in** — school emails summarised into your family group, with reminders for the deadlines ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
+- 🖥️ **A settings page** — link WhatsApp, pick chats, set permissions and email from your browser, over localhost, SSH or Tailscale
 - 🔒 **No public IP** — joins WhatsApp as a linked device over an outbound connection, so the host can sit behind Tailscale or NAT
 - 🔑 **No API keys** — drives the `claude` and `codex` CLIs with their own subscription login, and falls back from one to the other
 - 📦 **One directory of state** — copy `~/.tinyagent` to move the agent to another machine
@@ -65,6 +66,26 @@ systemctl --user daemon-reload && systemctl --user enable --now tinyagent
 
 Prefer a typed code to a QR? `tinyagent login --phone <number with country code>`.
 No phone at hand? `tinyagent chat` talks to the same agent in your terminal.
+
+## The settings page
+
+While tinyagent runs it serves a small web page where you link WhatsApp by scanning a code,
+switch chats on and off, set what the model may do, configure email, and look at what it
+remembers. No config file or chat command needed.
+
+```bash
+tinyagent web        # prints the address, with a private access token
+```
+
+It listens on the machine itself. For an agent on a remote box, either tunnel it
+(`ssh -L 8787:127.0.0.1:8787 box`) or serve it to your own Tailscale devices:
+
+```bash
+tinyagent web --listen tailscale
+```
+
+Every request needs the token in that link: the page can read conversations and loosen
+permissions, so treat the link like a password.
 
 ## Docker
 

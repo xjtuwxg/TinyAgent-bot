@@ -99,6 +99,8 @@ number instead" → type the code.* The command prints `Linked.` and exits when 
 - If it times out or the code is rejected, run it again for a fresh code.
 - Without `--phone` it draws a QR code in the terminal instead. Use that only if the person can
   see your terminal directly.
+- Alternative, if they would rather scan: skip this step, do step 5 first, then give them the
+  address from `tinyagent web`. The page shows the QR code and refreshes it by itself.
 - `already connected … (the service?)` means tinyagent is already running here; it is linked.
 
 Check: `Linked.` was printed.
@@ -156,6 +158,11 @@ Tell the person, briefly and in their language:
   containing `@ai` (or everything, after `/enable always`).
 - It remembers things when asked ("remember that…") and can remind them ("remind me at 8…").
 - Everything it stores is in `~/.tinyagent`. Copying that directory moves the agent.
+- **The settings page**: run `tinyagent web` and give them the address it prints. There they
+  can switch chats on and off, change permissions and set up email without a terminal. The
+  address contains a private token; tell them to keep it to themselves. On a remote machine,
+  `tinyagent web --listen tailscale` (then restart the service) serves it to their own
+  Tailscale devices.
 - How to see what it is doing: the log command from step 5, and `tinyagent sessions`.
 - By default the model can search the web and read files but not change anything on this
   machine. That is deliberate.

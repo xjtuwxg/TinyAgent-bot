@@ -8,8 +8,10 @@ machine that can reach the internet from behind Tailscale/NAT is enough.
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
+import types
 from concurrent.futures import ThreadPoolExecutor
 
 from .config import Config, digits
@@ -22,54 +24,143 @@ STALE_SECONDS = 600
 USER_SERVER = "s.whatsapp.net"
 
 
-class WhatsApp:
-    def __init__(self, cfg: Config, store: Store, pair_phone: str = "", login_only: bool = False):
-        from neonize.client import NewClient
-        from neonize.events import (ConnectedEv, LoggedOutEv, MessageEv, PairStatusEv,
-                                    StreamReplacedEv)
+def _without_libmagic() -> None:
+    """Let neonize load on machines that lack the libmagic system library.
 
+    neonize imports python-magic at the top, which needs libmagic (absent on a
+    stock Mac and on slim Linux images). It only uses it to guess the type of
+    media being uploaded; tinyagent sends text, so a stand-in is enough.
+    """
+    try:
+        import magic  # noqa: F401
+    except ImportError:
+        stub = types.ModuleType("magic")
+        stub.from_buffer = lambda data, mime=False: "application/octet-stream"
+        stub.from_file = lambda path, mime=False: "application/octet-stream"
+        sys.modules["magic"] = stub
+        log.info("libmagic is not installed; continuing without it (text messages only need none)")
+
+
+# WhatsApp shows the first code for 60 s and each later one for 20 s, then stops
+# issuing them. A code older than that (plus slack) means the round is over.
+QR_FIRST_SECONDS, QR_NEXT_SECONDS, QR_SLACK = 60, 20, 6
+PAIR_CODE_SECONDS = 180
+
+
+class WhatsApp:
+    """Owns the WhatsApp connection for the life of the process.
+
+    The underlying client is disposable: when its QR codes run out, or the
+    device is unlinked, it is stopped and a fresh one is started in its place,
+    so the web UI can always offer a code to scan without a restart.
+    """
+
+    def __init__(self, cfg: Config, store: Store, pair_phone: str = "", login_only: bool = False):
         self.cfg, self.store = cfg, store
         self.pair_phone, self.login_only = digits(pair_phone), login_only
         self.connected = False
+        self.linked: bool | None = None   # None until the first client reports
         self.failed = False  # ended in a way the service manager should retry
         self.me_pn = self.me_lid = self.me_name = ""
+        self.qr: bytes = b""              # latest code to scan, for the web UI
+        self.qr_ts = 0.0
+        self.qr_count = 0
+        self.pair_code = ""
+        self.pair_code_until = 0.0
+        self._quit = False
         self._pair_requested = False
         self._sent: dict[str, float] = {}
         self._names: dict[str, str] = {}
+        self._groups: tuple[float, list[dict]] = (0.0, [])
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="wa")
         self.app = App(cfg, store, send=self.send, typing=self.typing, owner_chats=self.owner_chats)
+        self.client = None
+        self._new_client()
 
-        self.client = NewClient(str(cfg.wa_db_path))
-        self.client.qr(self._on_qr)
-        self.client.event(ConnectedEv)(self._on_connected)
-        self.client.event(PairStatusEv)(self._on_pair)
-        self.client.event(LoggedOutEv)(self._on_logged_out)
-        self.client.event(StreamReplacedEv)(self._on_replaced)
-        self.client.event(MessageEv)(self._on_message)
+    def _new_client(self) -> None:
+        _without_libmagic()
+        from neonize.client import NewClient
+        from neonize.events import (ConnectedEv, LoggedOutEv, MessageEv, PairStatusEv,
+                                    StreamReplacedEv)
+        self.connected = False
+        self.qr, self.qr_ts, self.qr_count = b"", 0.0, 0
+        self.pair_code, self._pair_requested = "", False
+        client = NewClient(str(self.cfg.wa_db_path))
+        client.qr(self._on_qr)
+        client.event(ConnectedEv)(self._on_connected)
+        client.event(PairStatusEv)(self._on_pair)
+        client.event(LoggedOutEv)(self._on_logged_out)
+        client.event(StreamReplacedEv)(self._on_replaced)
+        client.event(MessageEv)(self._on_message)
+        self.client = client
 
     def run(self) -> None:
         """Blocks until stopped."""
-        self.client.connect()
+        if not self.login_only:
+            threading.Thread(target=self._watch_qr, name="wa-qr", daemon=True).start()
+        while True:
+            self.client.connect()          # returns once the client is stopped
+            if self._quit or self.failed or self.login_only:
+                return
+            log.info("restarting the WhatsApp client")
+            time.sleep(1)
+            self._new_client()
 
     def stop(self) -> None:
+        """Shut down for good."""
+        self._quit = True
         threading.Thread(target=self.client.stop, daemon=True).start()
+
+    def restart(self) -> None:
+        """Drop this client; `run` brings up a fresh one (new QR codes if unlinked)."""
+        threading.Thread(target=self.client.stop, daemon=True).start()
+
+    def _watch_qr(self) -> None:
+        while not self._quit:
+            time.sleep(5)
+            now = time.time()
+            life = (QR_FIRST_SECONDS if self.qr_count <= 1 else QR_NEXT_SECONDS) + QR_SLACK
+            if (self.linked is False and self.qr_ts and now - self.qr_ts > life
+                    and now > self.pair_code_until):
+                self.qr_ts = 0.0
+                self.restart()
 
     # --- pairing -----------------------------------------------------------
     def _on_qr(self, client, data: bytes) -> None:
+        first = self.linked is not False or not self.qr
+        self.linked = False
+        self.qr, self.qr_ts = bytes(data), time.time()
+        self.qr_count += 1
         if self.pair_phone:
             if not self._pair_requested:
                 self._pair_requested = True
                 threading.Thread(target=self._pair_by_phone, daemon=True).start()
+            return
+        if not self.login_only:
+            if first:
+                log.info("WhatsApp is not linked yet — open the web UI (`tinyagent web` prints "
+                         "the address) to scan the code, or run `tinyagent login`")
             return
         import segno
         print("\nScan with WhatsApp → Settings → Linked devices → Link a device:\n", flush=True)
         segno.make_qr(data).terminal(compact=True)
         print("\n(or rerun with --phone <number> to get a typed code instead)\n", flush=True)
 
+    def request_pair_code(self, phone: str) -> str:
+        """Ask WhatsApp for a code the user types on their phone instead of scanning."""
+        phone = digits(phone)
+        if len(phone) < 7:
+            raise ValueError("enter the full number with country code, digits only")
+        if self.linked:
+            raise ValueError("already linked")
+        code = self.client.PairPhone(phone, True)
+        self.pair_code, self.pair_code_until = code, time.time() + PAIR_CODE_SECONDS
+        return code
+
     def _pair_by_phone(self) -> None:
         time.sleep(1)
         try:
-            code = self.client.PairPhone(self.pair_phone, True)
+            code = self.request_pair_code(self.pair_phone)
         except Exception as exc:
             log.error("could not request a pairing code: %s", exc)
             return
@@ -77,13 +168,41 @@ class WhatsApp:
               "On your phone: WhatsApp → Settings → Linked devices → Link a device →\n"
               "\"Link with phone number instead\", then type the code.\n", flush=True)
 
+    def unlink(self) -> None:
+        """Log this device out of WhatsApp and get ready to link again."""
+        try:
+            self.client.logout()
+        except Exception as exc:
+            log.warning("logout: %s", exc)
+        self.linked, self.connected, self.me_pn, self.me_name = False, False, "", ""
+        self.restart()
+
+    def groups(self) -> list[dict]:
+        """Groups this account is in: [{chat_id, name}], cached for a minute."""
+        ts, cached = self._groups
+        if not self.connected or time.time() - ts < 60:
+            return cached
+        try:
+            found = [{"chat_id": f"{g.JID.User}@g.us", "name": g.GroupName.Name or g.JID.User}
+                     for g in self.client.get_joined_groups()]
+            found.sort(key=lambda g: g["name"].lower())
+        except Exception as exc:
+            log.warning("could not list groups: %s", exc)
+            found = cached
+        self._groups = (time.time(), found)
+        return found
+
     def _on_pair(self, client, ev) -> None:
         log.info("paired as %s", ev.ID.User)
 
     def _on_logged_out(self, client, ev) -> None:
-        self.connected = False
-        log.error("WhatsApp logged this device out. Run `tinyagent login` to link again.")
-        self.stop()
+        self.connected, self.linked = False, False
+        if self.login_only:
+            log.error("WhatsApp logged this device out. Run `tinyagent login` to link again.")
+            self.stop()
+        else:
+            log.error("WhatsApp logged this device out — link it again from the web UI")
+            self.restart()
 
     def _on_replaced(self, client, ev) -> None:
         # Another process connected with this same WhatsApp link. whatsmeow does
@@ -102,7 +221,8 @@ class WhatsApp:
             self.me_name = me.PushName
         except Exception:
             log.exception("could not read own identity")
-        self.connected = True
+        self.connected, self.linked = True, True
+        self.qr, self.pair_code = b"", ""
         log.info("WhatsApp connected as %s (%s)", self.me_pn, self.me_name or "?")
         if self.login_only:
             print("Linked. You can now start the agent with `tinyagent run`.", flush=True)

@@ -7,6 +7,7 @@ directory to migrate to another machine.
 
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -68,6 +69,14 @@ senders = []
 reminders = true
 # Language of the summaries, e.g. "Chinese". Empty = same as the email.
 language = ""
+
+# The settings page. Open it with the address `tinyagent web` prints.
+[web]
+enabled = true
+port = 8787
+# "127.0.0.1" (this machine only; reach it over ssh -L), or "tailscale" to also
+# serve it to your own devices on your tailnet.
+listen = "127.0.0.1"
 
 [codex]
 bin = "codex"
@@ -134,6 +143,13 @@ class MailConfig:
 
 
 @dataclass
+class WebConfig:
+    enabled: bool = True
+    port: int = 8787
+    listen: str = "127.0.0.1"
+
+
+@dataclass
 class Config:
     home: Path
     timezone: str = "UTC"
@@ -148,6 +164,7 @@ class Config:
     claude: CliConfig = field(default_factory=lambda: CliConfig(bin="claude"))
     codex: CliConfig = field(default_factory=lambda: CliConfig(bin="codex"))
     mail: MailConfig = field(default_factory=MailConfig)
+    web: WebConfig = field(default_factory=WebConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -197,12 +214,17 @@ def load_config(home: Path | None = None) -> Config:
         if key in data:
             setattr(cfg, key, data[key])
     cfg.owners = [digits(str(o)) for o in data.get("owners", [])]
-    for name in ("claude", "codex", "mail"):
+    for name in ("claude", "codex", "mail", "web"):
         section = data.get(name, {})
         cli = getattr(cfg, name)
         for key, value in section.items():
             if hasattr(cli, key):
                 setattr(cli, key, value)
+    # Settings changed from the web UI win over config.toml.
+    try:
+        apply_settings(cfg, read_settings(home))
+    except ValueError:
+        pass  # a hand-edited settings.json with a bad value must not stop the agent
     # Environment overrides, mostly for Docker.
     if os.environ.get("TINYAGENT_BACKEND"):
         cfg.backend = os.environ["TINYAGENT_BACKEND"]
@@ -211,6 +233,86 @@ def load_config(home: Path | None = None) -> Config:
     if os.environ.get("TINYAGENT_OWNERS"):
         cfg.owners = [digits(o) for o in os.environ["TINYAGENT_OWNERS"].split(",") if o.strip()]
     return cfg
+
+
+# What the web UI may change, and the type each value must have. They are kept
+# in settings.json next to config.toml (which stays a hand-written file with
+# comments) and are applied on top of it.
+EDITABLE: dict[str, type] = {
+    "timezone": str, "backend": str, "fallback": bool, "trigger": str, "reply_prefix": str,
+    "auto_new_hours": float, "history_messages": int,
+    "codex.sandbox": str, "codex.network_access": bool, "codex.model": str,
+    "claude.model": str, "claude.allowed_tools": str,
+    "mail.enabled": bool, "mail.host": str, "mail.user": str, "mail.password": str,
+    "mail.folder": str, "mail.language": str, "mail.senders": list, "mail.reminders": bool,
+    "web.listen": str, "web.port": int,
+}
+CHOICES = {
+    "backend": ("auto", "claude", "codex", "echo"),
+    "codex.sandbox": ("read-only", "workspace-write", "danger-full-access"),
+}
+
+
+def read_settings(home: Path) -> dict:
+    try:
+        data = json.loads((home / "settings.json").read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def clean_settings(values: dict) -> dict:
+    """Validate and coerce; raises ValueError naming the offending key."""
+    out = {}
+    for key, value in values.items():
+        kind = EDITABLE.get(key)
+        if kind is None:
+            raise ValueError(f"{key} cannot be changed here")
+        if kind is bool:
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be true or false")
+        elif kind is list:
+            if not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+                raise ValueError(f"{key} must be a list of text")
+            value = [v.strip() for v in value if v.strip()]
+        elif kind in (int, float):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{key} must be a number")
+            value = kind(value)
+            if value < 0:
+                raise ValueError(f"{key} cannot be negative")
+        else:
+            if not isinstance(value, str):
+                raise ValueError(f"{key} must be text")
+            value = value.strip() if key != "reply_prefix" else value
+        if key in CHOICES and value not in CHOICES[key]:
+            raise ValueError(f"{key} must be one of: {', '.join(CHOICES[key])}")
+        if key == "timezone":
+            try:
+                ZoneInfo(value)
+            except Exception:
+                raise ValueError(f"unknown timezone {value!r}") from None
+        if key == "history_messages" and value < 2:
+            raise ValueError("history_messages must be at least 2")
+        out[key] = value
+    return out
+
+
+def apply_settings(cfg: Config, values: dict) -> None:
+    for key, value in clean_settings(values).items():
+        section, _, name = key.rpartition(".")
+        setattr(getattr(cfg, section) if section else cfg, name, value)
+
+
+def save_settings(cfg: Config, changes: dict) -> None:
+    """Persist changes and apply them to the live config (no restart needed)."""
+    changes = clean_settings(changes)
+    merged = {**read_settings(cfg.home), **changes}
+    path = cfg.home / "settings.json"
+    path.touch(mode=0o600, exist_ok=True)
+    path.chmod(0o600)  # it can hold the mailbox password
+    path.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
+    apply_settings(cfg, changes)
 
 
 def digits(text: str) -> str:

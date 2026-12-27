@@ -1,0 +1,339 @@
+"""The settings page: a small web UI served by the running agent.
+
+It exists so that nobody has to edit config.toml or remember chat commands:
+linking WhatsApp, choosing which chats the agent works in, permissions, email
+and a look at what it remembers are all here.
+
+It is reachable only from this machine by default (use `ssh -L`), or from your
+own tailnet when `[web] listen = "tailscale"`. Either way every request needs
+the access token that `tinyagent web` prints: the page can read conversations
+and loosen the agent's permissions, so it is never served without one.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import secrets
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__, backends
+from .config import EDITABLE, Config, save_settings
+from .mcp_server import format_tasks
+from .schedule import fmt_time
+from .store import Store
+
+log = logging.getLogger("tinyagent.web")
+
+COOKIE = "tinyagent_token"
+
+
+def token(cfg: Config) -> str:
+    """The access token, created on first use and kept in the data directory."""
+    path = cfg.home / "web_token"
+    try:
+        value = path.read_text().strip()
+        if value:
+            return value
+    except OSError:
+        pass
+    value = secrets.token_urlsafe(24)
+    path.touch(mode=0o600, exist_ok=True)
+    path.chmod(0o600)
+    path.write_text(value + "\n")
+    return value
+
+
+def tailscale_ip() -> str:
+    try:
+        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=5)
+        return out.stdout.split()[0] if out.returncode == 0 and out.stdout.split() else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def tailscale_name() -> str:
+    try:
+        out = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5)
+        return json.loads(out.stdout)["Self"]["DNSName"].rstrip(".") if out.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired, KeyError, ValueError):
+        return ""
+
+
+def addresses(cfg: Config) -> list[str]:
+    """Hosts to bind, from the `listen` setting."""
+    listen = (cfg.web.listen or "127.0.0.1").strip().lower()
+    if listen in ("tailscale", "tailnet"):
+        ip = tailscale_ip()
+        return ["127.0.0.1"] + ([ip] if ip else [])
+    if listen in ("local", "localhost", ""):
+        return ["127.0.0.1"]
+    return [listen] if listen == "127.0.0.1" else ["127.0.0.1", listen]
+
+
+def urls(cfg: Config) -> list[str]:
+    tok = token(cfg)
+    out = [f"http://127.0.0.1:{cfg.web.port}/?token={tok}"]
+    if (cfg.web.listen or "").strip().lower() in ("tailscale", "tailnet"):
+        host = tailscale_name() or tailscale_ip()
+        if host:
+            out.append(f"http://{host}:{cfg.web.port}/?token={tok}")
+    return out
+
+
+class Hub:
+    """What the page needs from the running agent. `wa` and `mail` may be None in tests."""
+
+    def __init__(self, cfg: Config, store: Store, wa=None, mail=None):
+        self.cfg, self.store, self.wa, self.mail = cfg, store, wa, mail
+        self.started = time.time()
+
+    # --- reading -------------------------------------------------------------
+    def state(self) -> dict:
+        cfg, wa = self.cfg, self.wa
+        settings = {}
+        for key in EDITABLE:
+            section, _, name = key.rpartition(".")
+            settings[key] = getattr(getattr(cfg, section) if section else cfg, name)
+        settings["mail.password"] = ""  # write-only: never sent to the browser
+        whatsapp = {"linked": None, "connected": False, "number": "", "name": "", "qr": "",
+                    "pair_code": ""}
+        if wa is not None:
+            whatsapp.update(linked=wa.linked, connected=wa.connected, number=wa.me_pn,
+                            name=wa.me_name, pair_code=wa.pair_code if not wa.linked else "")
+            if wa.linked is False and wa.qr:
+                import segno
+                whatsapp["qr"] = segno.make_qr(wa.qr).svg_inline(scale=5, border=2, omitsize=True)
+        mail = self.mail
+        return {
+            "version": __version__,
+            "uptime": int(time.time() - self.started),
+            "backends": {"installed": backends.available(cfg), "order": backends.order(cfg)},
+            "whatsapp": whatsapp,
+            "settings": settings,
+            "mail": {"has_password": bool(cfg.mail.password),
+                     "target": self.store.kv_get("mail:chat") or "",
+                     "last_check": fmt_time(mail.last_check, cfg.tz) if mail and mail.last_check else "",
+                     "last_error": mail.last_error if mail else ""},
+            "chats": self.chats(),
+            "sessions": [dict(r) | {"last": fmt_time(r["last_ts"], cfg.tz) if r["last_ts"] else ""}
+                         for r in self.store.conversations() if r["messages"]],
+        }
+
+    def chats(self) -> list[dict]:
+        """Every place the agent could work: its own chat, known chats, joined groups."""
+        wa = self.wa
+        known = {c["chat_id"]: c for c in self.store.all_chats()}
+        rows: dict[str, dict] = {}
+
+        def add(chat_id: str, name: str, kind: str) -> None:
+            c = known.get(chat_id)
+            rows[chat_id] = {
+                "chat_id": chat_id, "name": (c["name"] if c and c["name"] else name) or chat_id,
+                "kind": kind, "session": c["conv_id"] if c else None,
+                "mode": (c["mode"] if c["enabled"] else "off") if c else "off",
+            }
+
+        if wa is not None and wa.me_pn:
+            add(f"{wa.me_pn}@s.whatsapp.net", "Message yourself", "self")
+        for g in (wa.groups() if wa is not None else []):
+            add(g["chat_id"], g["name"], "group")
+        for chat_id, c in known.items():
+            if chat_id not in rows and not chat_id.startswith("cli:"):
+                add(chat_id, c["name"], "group" if chat_id.endswith("@g.us") else "person")
+        order = {"self": 0, "group": 1, "person": 2}
+        return sorted(rows.values(), key=lambda r: (r["mode"] == "off", order[r["kind"]], r["name"].lower()))
+
+    def session(self, conv_id: int) -> dict:
+        store, cfg = self.store, self.cfg
+        if store.conversation(conv_id) is None:
+            raise ValueError("no such session")
+        return {
+            "id": conv_id,
+            "topic": store.current_topic(conv_id),
+            "memories": [{"id": m["id"], "author": m["author"], "text": m["text"],
+                          "date": fmt_time(m["ts"], cfg.tz)[:10]} for m in store.memories(conv_id)],
+            "tasks": [{"id": t["id"], "mode": t["mode"], "cron": t["cron"], "prompt": t["prompt"],
+                       "next": fmt_time(t["next_run"], cfg.tz)} for t in store.tasks(conv_id)],
+            "topics": [{"name": t["name"], "messages": t["messages"], "summary": t["summary"]}
+                       for t in store.topics(conv_id)],
+            "messages": [{"who": m["sender"] or m["role"], "role": m["role"], "topic": m["topic"],
+                          "text": m["text"], "time": fmt_time(m["ts"], cfg.tz)[5:16]}
+                         for m in store.messages(conv_id, 60)],
+        }
+
+    # --- changing ------------------------------------------------------------
+    def act(self, action: str, body: dict) -> dict:
+        store, cfg, wa = self.store, self.cfg, self.wa
+        if action == "settings":
+            changes = dict(body.get("changes") or {})
+            if changes.get("mail.password") == "":
+                changes.pop("mail.password")  # blank means "keep the saved one"
+            save_settings(cfg, changes)
+            log.info("settings changed: %s", ", ".join(sorted(changes)) or "nothing")
+        elif action == "chat":
+            chat_id, mode = str(body.get("chat_id", "")), body.get("mode")
+            if not chat_id or mode not in ("off", "trigger", "always"):
+                raise ValueError("chat_id and a mode of off, trigger or always are required")
+            if mode == "off":
+                store.disable_chat(chat_id)
+            else:
+                store.enable_chat(chat_id, mode, str(body.get("name", ""))[:80])
+            log.info("chat %s set to %s", chat_id, mode)
+        elif action == "mail-target":
+            chat_id = str(body.get("chat_id", ""))
+            if chat_id:
+                chat = store.chat(chat_id)
+                if chat is None or not chat["enabled"]:
+                    raise ValueError("switch that chat on first")
+                store.kv_set("mail:chat", chat_id)
+            else:
+                store.kv_delete("mail:chat")
+        elif action == "mail-test":
+            from .mail import MailWatcher
+            box = MailWatcher(_Quiet(cfg, store)).connect()
+            try:
+                typ, data = box.select(cfg.mail.folder, readonly=True)
+                if typ != "OK":
+                    raise ValueError(f"cannot open folder {cfg.mail.folder!r}")
+                return {"message": f"Signed in. {int(data[0])} message(s) in {cfg.mail.folder}."}
+            finally:
+                box.logout()
+        elif action == "model-test":
+            reply, used = backends.complete(cfg, backends.Request(
+                system="Answer in one short sentence.", prompt="Say hello and name the model you are.",
+                conv_id=0, actor="test", tools=False))
+            return {"message": f"{used}: {reply[:300]}"}
+        elif action == "pair":
+            if wa is None:
+                raise ValueError("WhatsApp is not running")
+            return {"code": wa.request_pair_code(str(body.get("phone", "")))}
+        elif action == "unlink":
+            if wa is None:
+                raise ValueError("WhatsApp is not running")
+            wa.unlink()
+        elif action == "memory-delete":
+            store.delete_memory(int(body["session"]), int(body["id"]))
+        elif action == "task-delete":
+            store.delete_task(int(body["session"]), int(body["id"]))
+        else:
+            raise ValueError(f"unknown action {action}")
+        return {}
+
+
+class _Quiet:
+    """Stands in for App where only cfg and store are needed."""
+
+    def __init__(self, cfg, store):
+        self.cfg, self.store = cfg, store
+
+
+def make_handler(hub: Hub, tok: str):
+    page = files("tinyagent").joinpath("ui.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "tinyagent"
+
+        def log_message(self, fmt, *args):  # keep the journal for the agent itself
+            log.debug("%s %s", self.address_string(), fmt % args)
+
+        def _send(self, code: int, body: bytes, kind: str, headers: dict | None = None) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, data: dict) -> None:
+            self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def _authed(self) -> bool:
+            for part in self.headers.get("Cookie", "").split(";"):
+                name, _, value = part.strip().partition("=")
+                if name == COOKIE and hmac.compare_digest(value, tok):
+                    return True
+            return False
+
+        def do_GET(self):
+            url = urlparse(self.path)
+            given = parse_qs(url.query).get("token", [""])[0]
+            if url.path == "/" and given:
+                if hmac.compare_digest(given, tok):
+                    # Trade the token in the address for a cookie and drop it from the URL.
+                    self._send(303, b"", "text/plain", {
+                        "Location": "/",
+                        "Set-Cookie": f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"})
+                else:
+                    self._send(403, b"Wrong token. Run `tinyagent web` for the current address.\n", "text/plain")
+                return
+            if not self._authed():
+                self._send(401, b"This page needs its access link. Run `tinyagent web` on the machine "
+                                b"where tinyagent is installed and open the address it prints.\n",
+                           "text/plain; charset=utf-8")
+                return
+            try:
+                if url.path == "/":
+                    self._send(200, page, "text/html; charset=utf-8")
+                elif url.path == "/api/state":
+                    self._json(200, hub.state())
+                elif url.path == "/api/session":
+                    self._json(200, hub.session(int(parse_qs(url.query).get("id", ["0"])[0])))
+                else:
+                    self._send(404, b"not found\n", "text/plain")
+            except Exception as exc:
+                log.warning("GET %s: %s", url.path, exc)
+                self._json(400, {"error": str(exc)})
+
+        def do_POST(self):
+            url = urlparse(self.path)
+            # A cookie alone is not enough for changes: the request must come from
+            # our own page (custom header, same origin), not a form on another site.
+            origin = self.headers.get("Origin", "")
+            if (not self._authed() or self.headers.get("X-Tinyagent") != "1"
+                    or (origin and urlparse(origin).netloc != self.headers.get("Host", ""))):
+                self._json(403, {"error": "not allowed"})
+                return
+            if not url.path.startswith("/api/"):
+                self._json(404, {"error": "not found"})
+                return
+            try:
+                length = min(int(self.headers.get("Content-Length") or 0), 1_000_000)
+                body = json.loads(self.rfile.read(length) or b"{}")
+                self._json(200, {"ok": True, **hub.act(url.path[5:], body)})
+            except (ValueError, KeyError, backends.BackendError, RuntimeError, OSError) as exc:
+                self._json(400, {"error": str(exc) or exc.__class__.__name__})
+            except Exception as exc:
+                log.exception("POST %s failed", url.path)
+                self._json(500, {"error": str(exc) or exc.__class__.__name__})
+
+    return Handler
+
+
+def serve(hub: Hub) -> list[ThreadingHTTPServer]:
+    """Start the UI on every configured address; returns the servers (already running)."""
+    cfg = hub.cfg
+    handler = make_handler(hub, token(cfg))
+    servers = []
+    for host in addresses(cfg):
+        try:
+            server = ThreadingHTTPServer((host, cfg.web.port), handler)
+        except OSError as exc:
+            log.warning("web UI cannot listen on %s:%s (%s)", host, cfg.web.port, exc)
+            continue
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, name=f"web-{host}", daemon=True).start()
+        servers.append(server)
+        log.info("web UI on http://%s:%s — `tinyagent web` prints the access link", host, cfg.web.port)
+    return servers

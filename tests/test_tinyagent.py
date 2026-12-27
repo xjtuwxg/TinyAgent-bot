@@ -457,6 +457,121 @@ def test_guide_and_service_commands(env, capsys, monkeypatch):
     assert plist["EnvironmentVariables"]["TINYAGENT_HOME"] == str(cfg.home)
 
 
+class FakeWA:
+    linked, connected, me_pn, me_name, qr, pair_code = True, True, "15550001111", "Xiao", b"", ""
+
+    def groups(self):
+        return [{"chat_id": "123@g.us", "name": "Family"}]
+
+    def request_pair_code(self, phone):
+        return "ABCD-EFGH"
+
+
+@pytest.fixture
+def ui(env):
+    import urllib.request
+    from tinyagent import web
+    cfg, store, app, sent = env
+    cfg.web.port = 0
+    hub = web.Hub(cfg, store, FakeWA())
+    tok = web.token(cfg)
+    server = web.ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(hub, tok))
+    import threading
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def call(path, body=None, cookie=True, header=True, origin=None):
+        req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode())
+        if cookie:
+            req.add_header("Cookie", f"{web.COOKIE}={tok}")
+        if body is not None and header:
+            req.add_header("X-Tinyagent", "1")
+        if origin:
+            req.add_header("Origin", origin)
+        try:
+            with urllib.request.urlopen(req) as res:
+                raw = res.read()
+                return res.status, json.loads(raw) if raw[:1] == b"{" else raw.decode()
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            return exc.code, json.loads(raw) if raw[:1] == b"{" else raw.decode()
+
+    yield call, cfg, store, tok, base
+    server.shutdown()
+
+
+def test_web_requires_the_token(ui):
+    import urllib.request
+    call, cfg, store, tok, base = ui
+    assert call("/", cookie=False)[0] == 401
+    assert call("/api/state", cookie=False)[0] == 401
+    assert call("/?token=wrong", cookie=False)[0] == 403
+    assert call("/api/settings", {"changes": {}}, cookie=False)[0] == 403
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    try:
+        urllib.request.build_opener(NoRedirect).open(f"{base}/?token={tok}")
+        raise AssertionError("expected a redirect")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 303 and tok in exc.headers["Set-Cookie"] and "HttpOnly" in exc.headers["Set-Cookie"]
+    status, page = call("/")
+    assert status == 200 and "<title>tinyagent</title>" in page
+    # A cookie alone must not be enough to change things from another site.
+    assert call("/api/settings", {"changes": {}}, header=False)[0] == 403
+    assert call("/api/settings", {"changes": {}}, origin="http://evil.example")[0] == 403
+
+
+def test_web_state_and_settings(ui):
+    call, cfg, store, tok, base = ui
+    status, state = call("/api/state")
+    assert status == 200 and state["whatsapp"]["linked"] is True
+    assert [c["name"] for c in state["chats"]] == ["Message yourself", "Family"]
+    assert all(c["mode"] == "off" for c in state["chats"])
+
+    assert call("/api/chat", {"chat_id": "123@g.us", "mode": "trigger", "name": "Family"})[0] == 200
+    assert store.chat("123@g.us")["mode"] == "trigger"
+    assert call("/api/mail-target", {"chat_id": "nope@g.us"})[0] == 400
+    assert call("/api/mail-target", {"chat_id": "123@g.us"})[0] == 200
+    assert call("/api/chat", {"chat_id": "123@g.us", "mode": "off"})[0] == 200
+    assert not store.chat("123@g.us")["enabled"]
+
+    changes = {"codex.sandbox": "workspace-write", "codex.network_access": True, "trigger": "@bot",
+               "mail.user": "a@b.c", "mail.password": "secret-app-pass", "mail.senders": ["@school.org"]}
+    assert call("/api/settings", {"changes": changes})[0] == 200
+    assert cfg.codex.sandbox == "workspace-write" and cfg.trigger == "@bot"      # live, no restart
+    reloaded = load_config(cfg.home)
+    assert reloaded.codex.network_access is True and reloaded.mail.password == "secret-app-pass"
+    assert (cfg.home / "settings.json").stat().st_mode & 0o077 == 0              # holds a password
+    status, state = call("/api/state")
+    assert state["settings"]["mail.password"] == "" and state["mail"]["has_password"] is True
+    assert "secret-app-pass" not in json.dumps(state)
+    assert call("/api/settings", {"changes": {"mail.password": ""}})[0] == 200    # blank keeps it
+    assert cfg.mail.password == "secret-app-pass"
+
+    for bad in ({"codex.sandbox": "yolo"}, {"owners": ["1"]}, {"timezone": "Mars/Base"}, {"fallback": "yes"}):
+        status, body = call("/api/settings", {"changes": bad})
+        assert status == 400 and body["error"]
+    assert call("/api/pair", {"phone": "15550001111"})[1]["code"] == "ABCD-EFGH"
+
+
+def test_web_session_view_and_deletes(ui, env):
+    call, cfg, store, tok, base = ui
+    app = env[2]
+    app.handle(me("<img src=x onerror=alert(1)> remember tea"))
+    conv = store.chat("me")["conv_id"]
+    mid = store.add_memory(conv, "Xiao", "likes tea")
+    tid = store.add_task(conv, "Xiao", "message", "call mom", "", time.time() + 3600)
+    status, data = call(f"/api/session?id={conv}")
+    assert status == 200 and data["memories"][0]["text"] == "likes tea" and data["tasks"][0]["id"] == tid
+    assert data["messages"][0]["text"].startswith("<img")       # sent as data; the page uses textContent
+    assert call("/api/memory-delete", {"session": conv, "id": mid})[0] == 200
+    assert call("/api/task-delete", {"session": conv, "id": tid})[0] == 200
+    assert store.memories(conv) == [] and store.tasks(conv) == []
+    assert call("/api/session?id=9999")[0] == 400
+
+
 def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)
