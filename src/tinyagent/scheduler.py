@@ -40,6 +40,8 @@ class Scheduler:
         now = now or time.time()
         ran = 0
         for task in self.app.store.due_tasks(now):
+            if self.app.store.chats_of(task["conv_id"]) and not self.app.reachable(task["conv_id"]):
+                continue  # its channel is offline right now; keep the task for when it is back
             following = next_cron(task["cron"], self.app.cfg.tz, now) if task["cron"] else None
             if not self.app.store.claim_task(task["id"], task["next_run"], following):
                 continue
@@ -65,10 +67,10 @@ class Scheduler:
                 raise RuntimeError("no enabled chat to deliver to")
             self.app.store.add_message(conv_id, "assistant", "tinyagent/reminder", text)
             return
-        chats = self.app.store.chats_of(conv_id)
+        chats = self.app.reachable(conv_id)
         if not chats:
             raise RuntimeError("no enabled chat to deliver to")
-        reply = self.app.respond(conv_id, chats[0]["chat_id"], task["creator"] or "scheduler",
+        reply = self.app.respond(conv_id, chats[0], task["creator"] or "scheduler",
                                  task_prompt=task["prompt"])
         if reply is None:
             raise RuntimeError("backend failed")

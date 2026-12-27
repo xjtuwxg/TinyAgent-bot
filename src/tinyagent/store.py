@@ -314,5 +314,10 @@ class Store:
             return None
         return row["value"]
 
+    def kv_prefix(self, prefix: str) -> list[tuple[str, str]]:
+        rows = self._all("SELECT key, value FROM kv WHERE substr(key, 1, ?) = ? ORDER BY key",
+                         len(prefix), prefix)
+        return [(r["key"], r["value"]) for r in rows]
+
     def kv_delete(self, key: str) -> None:
         self._run("DELETE FROM kv WHERE key = ?", key)

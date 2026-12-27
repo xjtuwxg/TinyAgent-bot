@@ -5,7 +5,7 @@
 <h1 align="center">tinyagent</h1>
 
 <p align="center">
-  A tiny personal agent you talk to on WhatsApp,<br>
+  A tiny personal agent you talk to on WhatsApp, Telegram or WeChat,<br>
   running on your own box with your Claude / Codex subscription.
 </p>
 
@@ -19,7 +19,7 @@
 
 ---
 
-- 💬 **Chat from your phone** — ask questions, search the web, send a picture
+- 💬 **Chat from your phone** — WhatsApp, Telegram or WeChat; ask questions, search the web, send a picture
 - 🧠 **Memory** — "remember I'm allergic to peanuts" sticks across conversations
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
@@ -66,6 +66,19 @@ systemctl --user daemon-reload && systemctl --user enable --now tinyagent
 
 Prefer a typed code to a QR? `tinyagent login --phone <number with country code>`.
 No phone at hand? `tinyagent chat` talks to the same agent in your terminal.
+
+## Channels
+
+Switch on any of them, or several at once, from the settings page. They share the same
+memory, reminders and commands, and `/share` + `/join` can even merge chats across channels.
+
+| | How you link it | Groups | Good to know |
+| --- | --- | --- | --- |
+| **WhatsApp** | Scan a code as a linked device | Yes | Unofficial client library; see Safety |
+| **Telegram** | Create a bot with @BotFather, paste its token, tap one link to claim it | Yes | Official Bot API. In groups a bot only sees messages that mention it, unless you turn off Group Privacy in @BotFather |
+| **WeChat** | Scan a code in WeChat | No | Tencent's official bot service. The bot can only *answer*: about ten replies within a day of your last message, so reminders wait until you have written recently. Still being rolled out |
+
+All three connect outbound, so none of them needs a public IP.
 
 ## The settings page
 

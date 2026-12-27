@@ -96,6 +96,15 @@
             white-space: pre-wrap; overflow-wrap: anywhere; }
   .bubble.a { background: var(--brand-soft); }
   .bubble small { color: var(--muted); display: block; font-size: 12px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+  .head h2 { margin: 0; }
+  .switch { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; font-size: 14px;
+            color: var(--muted); cursor: pointer; }
+  .switch input { width: 17px; height: 17px; accent-color: var(--brand); }
+  ol.plain { margin: 0 0 4px; padding-left: 20px; }
+  .btnlink { display: inline-block; margin: 8px 0; padding: 9px 14px; border-radius: 9px; font-weight: 600;
+             background: var(--brand); color: #fff; text-decoration: none; }
+  @media (prefers-color-scheme: dark) { .btnlink { color: #0f1115; } }
   .hide { display: none !important; }
   .lang { background: none; border: 0; color: var(--muted); padding: 4px 6px; font-weight: 500; }
   footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 22px; }
@@ -121,7 +130,9 @@
   </section>
 
   <section class="card" id="c-wa">
-    <h2>WhatsApp</h2>
+    <div class="head"><h2>WhatsApp</h2>
+      <label class="switch"><input type="checkbox" id="wa-on"><span data-t="ch_on"></span></label></div>
+    <p class="note hide" id="wa-off" data-t="wa_off"></p>
     <div id="wa-linked" class="hide">
       <p class="lead" id="wa-who"></p>
       <button class="danger" id="wa-unlink" type="button" data-t="unlink"></button>
@@ -146,6 +157,56 @@
       <p class="note" style="margin-top:14px" data-t="wa_risk"></p>
     </div>
     <p class="note hide" id="wa-wait" data-t="wa_wait"></p>
+  </section>
+
+  <section class="card" id="c-tg">
+    <div class="head"><h2>Telegram</h2>
+      <label class="switch"><input type="checkbox" id="tg-on"><span data-t="ch_on"></span></label></div>
+    <p class="lead" id="tg-lead"></p>
+    <div id="tg-setup">
+      <ol class="plain">
+        <li data-t="tg_1"></li><li data-t="tg_2"></li><li data-t="tg_3"></li>
+      </ol>
+      <label for="tg-token" data-t="tg_token"></label>
+      <input type="password" id="tg-token" autocomplete="new-password" placeholder="123456789:AA…">
+      <div class="row">
+        <button class="primary" type="button" id="tg-save" data-t="save"></button>
+        <span class="msg" id="tg-msg"></span>
+      </div>
+    </div>
+    <div id="tg-claim" class="hide">
+      <p class="note" data-t="tg_claim"></p>
+      <a class="btnlink" id="tg-link" target="_blank" rel="noopener"></a>
+      <p class="note" id="tg-claim-alt"></p>
+    </div>
+    <p class="hint hide" id="tg-groups" data-t="tg_groups"></p>
+  </section>
+
+  <section class="card" id="c-wx">
+    <div class="head"><h2 data-t="wx_title"></h2>
+      <label class="switch"><input type="checkbox" id="wx-on"><span data-t="ch_on"></span></label></div>
+    <p class="lead" id="wx-lead"></p>
+    <div id="wx-body" class="hide">
+      <div id="wx-linked" class="hide">
+        <p class="note" data-t="wx_linked"></p>
+        <button class="danger" id="wx-unlink" type="button" data-t="unlink"></button>
+      </div>
+      <div id="wx-start" class="hide">
+        <button class="primary" type="button" id="wx-login" data-t="wx_login"></button>
+      </div>
+      <div id="wx-pair" class="hide">
+        <div class="qr">
+          <div class="code" id="wx-qr"></div>
+          <ol><li data-t="wx_1"></li><li data-t="wx_2"></li><li data-t="wx_3"></li></ol>
+        </div>
+        <p class="note" id="wx-status" style="margin-top:10px"></p>
+        <div class="row hide" id="wx-verify">
+          <input type="text" id="wx-code" inputmode="numeric" autocomplete="off" style="max-width:160px">
+          <button type="button" id="wx-code-btn" data-t="wx_code_btn"></button>
+        </div>
+      </div>
+      <p class="hint" data-t="wx_limits"></p>
+    </div>
   </section>
 
   <section class="card" id="c-chats">
@@ -219,12 +280,26 @@
 "use strict";
 const T = {
   en: {
-    sub_ok: "Running", st_ok: "Working", st_setup: "Setup needed", st_off: "WhatsApp offline",
+    sub_ok: "Running", st_ok: "Working", st_setup: "Setup needed", st_off: "Offline",
     steps_title: "Getting started",
     s_model: "A model to answer", s_model_ok: "Using {0}.", s_model_no: "No signed-in claude or codex command was found on this machine.",
-    s_wa: "WhatsApp linked", s_wa_ok: "Linked as +{0}.", s_wa_no: "Scan the code below with your phone.",
+    s_wa: "A messaging app connected", s_wa_ok: "Connected: {0}.", s_wa_no: "Connect WhatsApp, Telegram or WeChat, below.",
+    ch_on: "On", wa_off: "WhatsApp is switched off. Turn it on to link your account.",
+    tg_lead_off: "Talk to the agent through your own Telegram bot.", tg_lead_ok: "Connected as @{0}.", tg_lead_err: "Could not connect: {0}",
+    tg_1: "In Telegram, open a chat with @BotFather and send /newbot.", tg_2: "Choose a name; BotFather replies with a token.", tg_3: "Paste the token here and save.",
+    tg_token: "Bot token", tg_token_saved: "saved — leave empty to keep",
+    tg_claim: "Last step: tell the bot that you are its owner. Nobody else can use it until you switch them on below.",
+    tg_open: "Open @{0} in Telegram", tg_claim_alt: "Or send this message to the bot yourself:  /start {0}",
+    wx_title: "WeChat", wx_lead_off: "Talk to the agent from your personal WeChat, through Tencent's official bot service.",
+    wx_lead_ok: "Connected.", wx_lead_wait: "Linked; connecting…", wx_lead_err: "{0}",
+    wx_login: "Show the code to scan", wx_linked: "Open the bot's chat in WeChat and send it a message to begin.",
+    wx_1: "Open WeChat on your phone and scan this code.", wx_2: "Confirm on the phone.", wx_3: "The bot then appears in your WeChat; send it a message.",
+    wx_st_wait: "Waiting for the scan…", wx_st_scaned: "Scanned — confirm on your phone.", wx_st_need_verifycode: "Enter the digits shown on your phone:", wx_st_starting: "Getting a code…", wx_st_failed: "That did not work: {0}",
+    wx_code_btn: "Send",
+    wx_limits: "Limits set by WeChat: one-to-one only (no groups), and the bot may only answer — about ten replies within a day of your last message. Reminders wait until you have written recently. The service is still being rolled out and may need a recent version of WeChat.",
+    tg_groups: "In groups, Telegram only shows a bot the messages that mention it, so “when mentioned” works out of the box. For “every message”, turn off Group Privacy for the bot in @BotFather.",
     s_chat: "A chat switched on", s_chat_ok: "{0} chat(s) on. Try it: send a message in “Message yourself”.", s_chat_no: "Pick where the agent should answer, below.",
-    unlink: "Unlink this device", unlink_confirm: "Unlink tinyagent from WhatsApp? It stops answering until you link it again.",
+    unlink: "Unlink this device", unlink_confirm: "Unlink tinyagent from this account? It stops answering there until you link it again.",
     wa_as: "Linked as +{0}{1}. The agent answers in the chats switched on below.",
     pair_lead: "Link tinyagent to your WhatsApp, the same way you would link WhatsApp Web.",
     pair_1: "On your phone open WhatsApp → Settings → Linked devices.", pair_2: "Tap “Link a device”.", pair_3: "Point the camera at this code. It refreshes by itself.",
@@ -234,8 +309,8 @@ const T = {
     wa_wait: "Connecting to WhatsApp…",
     chats_title: "Where the agent works", chats_lead: "It answers only in chats that are switched on, and neither reads nor records the others.",
     m_off: "Off", m_trigger: "When mentioned ({0})", m_always: "Every message",
-    k_self: "Your private chat with the agent", k_group: "Group", k_person: "Person",
-    more: "Show all {0} groups", less: "Show fewer", no_chats: "Link WhatsApp first; your chats appear here.",
+    k_self: "Your private chat with the agent", k_group: "Group", k_person: "Person", forget: "Remove",
+    more: "Show {0} more", less: "Show fewer", no_chats: "Connect a messaging app first; your chats appear here.",
     model_title: "Model and permissions", model_lead_ok: "Installed here: {0}.", model_lead_no: "Neither claude nor codex is installed and signed in on this machine.",
     backend: "Answer with", b_auto: "Automatic (first that works)", b_missing: " — not installed",
     perm: "What the model may do on this computer",
@@ -259,12 +334,26 @@ const T = {
     foot: "tinyagent {0} · data in ~/.tinyagent", err: "Something went wrong: {0}",
   },
   zh: {
-    sub_ok: "运行中", st_ok: "工作正常", st_setup: "需要设置", st_off: "WhatsApp 未连接",
+    sub_ok: "运行中", st_ok: "工作正常", st_setup: "需要设置", st_off: "未连接",
     steps_title: "开始使用",
     s_model: "用来回答的模型", s_model_ok: "正在使用 {0}。", s_model_no: "这台机器上没有找到已登录的 claude 或 codex 命令。",
-    s_wa: "关联 WhatsApp", s_wa_ok: "已关联 +{0}。", s_wa_no: "用手机扫下面的二维码。",
+    s_wa: "连接一个聊天软件", s_wa_ok: "已连接：{0}。", s_wa_no: "在下面连接 WhatsApp、Telegram 或微信。",
+    ch_on: "启用", wa_off: "WhatsApp 已关闭。打开后可以关联你的账号。",
+    tg_lead_off: "通过你自己的 Telegram 机器人和它对话。", tg_lead_ok: "已连接 @{0}。", tg_lead_err: "连接失败：{0}",
+    tg_1: "在 Telegram 里打开与 @BotFather 的对话，发送 /newbot。", tg_2: "起个名字，BotFather 会回复一个 token。", tg_3: "把 token 粘贴到这里并保存。",
+    tg_token: "机器人 token", tg_token_saved: "已保存 — 留空则不修改",
+    tg_claim: "最后一步：告诉机器人你是它的主人。在你于下方打开其他人之前，别人用不了它。",
+    tg_open: "在 Telegram 中打开 @{0}", tg_claim_alt: "或者自己给机器人发这条消息：/start {0}",
+    wx_title: "微信", wx_lead_off: "通过腾讯官方的机器人服务，在你的个人微信里和它对话。",
+    wx_lead_ok: "已连接。", wx_lead_wait: "已关联，正在连接……", wx_lead_err: "{0}",
+    wx_login: "显示二维码", wx_linked: "在微信里打开这个机器人的对话，给它发一条消息即可开始。",
+    wx_1: "用手机微信扫这个二维码。", wx_2: "在手机上确认。", wx_3: "之后机器人会出现在你的微信里，给它发消息。",
+    wx_st_wait: "等待扫码……", wx_st_scaned: "已扫码，请在手机上确认。", wx_st_need_verifycode: "输入手机上显示的数字：", wx_st_starting: "正在获取二维码……", wx_st_failed: "没有成功：{0}",
+    wx_code_btn: "提交",
+    wx_limits: "微信的限制：只支持一对一（不支持群）；机器人只能“回复”，在你最近一条消息之后的一天内最多回复约十条。提醒会等到你最近发过消息才送达。这项服务仍在逐步开放，可能需要较新版本的微信。",
+    tg_groups: "在群里，Telegram 默认只让机器人看到提到它的消息，所以“被提到时”开箱即用。想用“每条消息”，需要在 @BotFather 里关闭这个机器人的 Group Privacy。",
     s_chat: "打开至少一个聊天", s_chat_ok: "已打开 {0} 个聊天。试试看：在“给自己发消息”里发一句话。", s_chat_no: "在下面选择让它在哪里回答。",
-    unlink: "解除关联", unlink_confirm: "解除 tinyagent 与 WhatsApp 的关联？重新关联之前它不会再回复。",
+    unlink: "解除关联", unlink_confirm: "解除 tinyagent 与这个账号的关联？重新关联之前它不会在那里回复。",
     wa_as: "已关联 +{0}{1}。它会在下面已打开的聊天里回答。",
     pair_lead: "把 tinyagent 关联到你的 WhatsApp，和关联 WhatsApp 网页版是一样的操作。",
     pair_1: "在手机上打开 WhatsApp → 设置 → 已关联的设备。", pair_2: "点“关联新设备”。", pair_3: "用摄像头对准这个二维码。它会自动刷新。",
@@ -274,8 +363,8 @@ const T = {
     wa_wait: "正在连接 WhatsApp…",
     chats_title: "让它在哪里工作", chats_lead: "它只在已打开的聊天里回答，其他聊天既不读取也不记录。",
     m_off: "关闭", m_trigger: "被提到时（{0}）", m_always: "每条消息",
-    k_self: "你和它的私聊", k_group: "群", k_person: "联系人",
-    more: "显示全部 {0} 个群", less: "收起", no_chats: "先关联 WhatsApp，你的聊天会出现在这里。",
+    k_self: "你和它的私聊", k_group: "群", k_person: "联系人", forget: "移除",
+    more: "再显示 {0} 个", less: "收起", no_chats: "先连接一个聊天软件，你的聊天会出现在这里。",
     model_title: "模型与权限", model_lead_ok: "本机已安装：{0}。", model_lead_no: "这台机器上没有安装并登录 claude 或 codex。",
     backend: "用哪个模型回答", b_auto: "自动（用第一个可用的）", b_missing: " — 未安装",
     perm: "模型在这台电脑上能做什么",
@@ -362,7 +451,10 @@ function fillForms(s) {
   sel.value = ["auto", "claude", "codex"].includes(st.backend) ? st.backend : "auto";
   drawPerms(currentLevel(st));
   $("mail-on").checked = st["mail.enabled"]; $("mail-user").value = st["mail.user"];
-  $("mail-pass").value = ""; $("mail-pass").placeholder = s.mail.has_password ? t("mail_pass_saved") : "";
+  $("mail-pass").value = ""; $("mail-pass").placeholder = s.saved["mail.password"] ? t("mail_pass_saved") : "";
+  $("tg-token").value = ""; $("tg-token").placeholder = s.saved["telegram.token"] ? t("tg_token_saved") : "123456789:AA…";
+  $("wa-on").checked = st["whatsapp.enabled"]; $("tg-on").checked = st["telegram.enabled"];
+  $("wx-on").checked = st["wechat.enabled"];
   $("mail-lang").value = st["mail.language"]; $("mail-senders").value = st["mail.senders"].join(", ");
   $("mail-remind").checked = st["mail.reminders"];
   $("trigger").value = st.trigger; $("prefix").value = st.reply_prefix; $("tz").value = st.timezone;
@@ -370,10 +462,11 @@ function fillForms(s) {
 }
 
 function drawSteps(s) {
-  const model = s.backends.order[0], wa = s.whatsapp.linked === true, on = s.chats.filter(c => c.mode !== "off").length;
+  const live = Object.entries(s.channels).filter(([, c]) => c.connected).map(([n]) => ({whatsapp: "WhatsApp", telegram: "Telegram", wechat: "WeChat"}[n] || n));
+  const model = s.backends.order[0], wa = live.length > 0, on = s.chats.filter(c => c.mode !== "off").length;
   const rows = [
     [!!model, t("s_model"), model ? t("s_model_ok", s.backends.order.join(" → ")) : t("s_model_no")],
-    [wa, t("s_wa"), wa ? t("s_wa_ok", s.whatsapp.number) : t("s_wa_no")],
+    [wa, t("s_wa"), wa ? t("s_wa_ok", live.join(", ")) : t("s_wa_no")],
     [on > 0, t("s_chat"), on > 0 ? t("s_chat_ok", on) : t("s_chat_no")],
   ];
   const ul = $("steps"); ul.replaceChildren();
@@ -384,17 +477,19 @@ function drawSteps(s) {
   });
   const ready = rows.every(r => r[0]);
   const pill = $("status");
-  pill.className = "pill " + (ready && s.whatsapp.connected ? "ok" : ready ? "bad" : "warn");
-  pill.textContent = ready && s.whatsapp.connected ? t("st_ok") : ready ? t("st_off") : t("st_setup");
+  pill.className = "pill " + (ready ? "ok" : wa || !on ? "warn" : "bad");
+  pill.textContent = ready ? t("st_ok") : wa || !on ? t("st_setup") : t("st_off");
   $("sub").textContent = t("sub_ok") + " · " + (s.backends.order[0] || "—");
 }
 
 let lastQr = "";
 function drawWhatsApp(s) {
-  const w = s.whatsapp;
-  $("wa-linked").classList.toggle("hide", w.linked !== true);
-  $("wa-pair").classList.toggle("hide", w.linked !== false);
-  $("wa-wait").classList.toggle("hide", w.linked !== null);
+  const w = s.channels.whatsapp || {enabled: false, linked: null};
+  $("c-wa").classList.toggle("hide", !s.channels.whatsapp);
+  $("wa-off").classList.toggle("hide", w.enabled);
+  $("wa-linked").classList.toggle("hide", !w.enabled || w.linked !== true);
+  $("wa-pair").classList.toggle("hide", !w.enabled || w.linked !== false);
+  $("wa-wait").classList.toggle("hide", !w.enabled || w.linked !== null);
   if (w.linked === true) $("wa-who").textContent = t("wa_as", w.number, w.name ? " (" + w.name + ")" : "");
   if (w.linked === false && w.qr !== lastQr) {
     lastQr = w.qr;
@@ -403,20 +498,56 @@ function drawWhatsApp(s) {
   }
   if (w.linked === false && w.pair_code) showPairCode(w.pair_code);
 }
+function drawTelegram(s) {
+  const g = s.channels.telegram;
+  $("c-tg").classList.toggle("hide", !g);
+  if (!g) return;
+  $("tg-lead").textContent = g.error && g.enabled ? t("tg_lead_err", g.error) : g.connected ? t("tg_lead_ok", g.username) : t("tg_lead_off");
+  $("tg-lead").className = "lead" + (g.error && g.enabled ? " msg bad" : "");
+  const claim = g.connected && g.owners === 0;
+  $("tg-claim").classList.toggle("hide", !claim);
+  $("tg-groups").classList.toggle("hide", !g.connected);
+  if (claim) {
+    const a = $("tg-link"); a.textContent = t("tg_open", g.username);
+    a.href = "https://t.me/" + encodeURIComponent(g.username) + "?start=" + encodeURIComponent(g.pair_code);
+    $("tg-claim-alt").textContent = t("tg_claim_alt", g.pair_code);
+  }
+}
+let lastWxQr = "";
+function drawWeChat(s) {
+  const x = s.channels.wechat;
+  $("c-wx").classList.toggle("hide", !x);
+  if (!x) return;
+  const lead = $("wx-lead");
+  lead.textContent = !x.enabled ? t("wx_lead_off") : x.error && !x.login ? t("wx_lead_err", x.error) : x.connected ? t("wx_lead_ok") : x.linked ? t("wx_lead_wait") : t("wx_lead_off");
+  lead.className = "lead" + (x.enabled && x.error && !x.login ? " msg bad" : "");
+  $("wx-body").classList.toggle("hide", !x.enabled);
+  const pairing = !x.linked && ["wait", "scaned", "need_verifycode", "starting"].includes(x.login);
+  $("wx-linked").classList.toggle("hide", !x.linked);
+  $("wx-start").classList.toggle("hide", x.linked || pairing);
+  $("wx-pair").classList.toggle("hide", !pairing);
+  if (pairing) {
+    if (x.qr !== lastWxQr) { lastWxQr = x.qr; $("wx-qr").innerHTML = x.qr; }  // drawn by our server from the login link
+    $("wx-status").textContent = t("wx_st_" + x.login);
+    $("wx-verify").classList.toggle("hide", x.login !== "need_verifycode");
+  } else if (x.login === "failed") {
+    lead.textContent = t("wx_st_failed", x.error); lead.className = "lead msg bad";
+  }
+}
 function showPairCode(code) {
   const out = $("pair-out"); out.replaceChildren(el("p", "note", t("pair_code_ok")), el("div", "bigcode", code));
 }
 
 function drawChats(s) {
   const box = $("chats"); box.replaceChildren();
-  const all = s.chats, on = all.filter(c => c.mode !== "off" || c.kind === "self");
+  const all = s.chats, on = all.filter(c => c.mode !== "off" || c.kind !== "group");
   const hidden = all.length - on.length;
   const shown = showAllChats ? all : on;
   if (!all.length) box.append(el("div", "item note", t("no_chats")));
   for (const c of shown) {
     const row = el("div", "item" + (c.mode === "off" ? " off" : ""));
     const name = el("div", "name", c.name);
-    name.append(el("small", "", t("k_" + c.kind)));
+    name.append(el("small", "", t("k_" + c.kind) + " · " + c.channel));
     const sel = el("select");
     for (const m of ["off", "trigger", "always"]) {
       const o = el("option", "", t("m_" + m, s.settings.trigger)); o.value = m; sel.append(o);
@@ -432,7 +563,7 @@ function drawChats(s) {
   }
   const more = $("chats-more");
   more.classList.toggle("hide", hidden === 0 && !showAllChats);
-  more.textContent = showAllChats ? t("less") : t("more", all.filter(c => c.kind === "group").length);
+  more.textContent = showAllChats ? t("less") : t("more", hidden);
 
   const target = $("mail-target"), keep = document.activeElement === target ? target.value : s.mail.target;
   target.replaceChildren();
@@ -483,12 +614,23 @@ async function loadSession(id, body) {
 async function refresh() {
   try { state = await api("/api/state"); } catch (e) { return; }
   if (!formsLoaded) { fillForms(state); formsLoaded = true; }
-  drawSteps(state); drawWhatsApp(state); drawChats(state); drawMeta(state); drawSessions(state);
+  drawSteps(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawChats(state); drawMeta(state); drawSessions(state);
 }
 
 $("lang").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; refresh(); });
 $("chats-more").addEventListener("click", () => { showAllChats = !showAllChats; if (state) drawChats(state); });
 $("wa-unlink").addEventListener("click", async () => { if (!confirm(t("unlink_confirm"))) return; try { await api("/api/unlink", {}); } catch (e) { alert(t("err", e.message)); } refresh(); });
+$("wa-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"whatsapp.enabled": e.target.checked}}); } catch (err) { alert(t("err", err.message)); } refresh(); });
+$("tg-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"telegram.enabled": e.target.checked}}); } catch (err) { alert(t("err", err.message)); } refresh(); });
+$("tg-save").addEventListener("click", e => run(e.target, "tg-msg", async () => {
+  await api("/api/settings", {changes: {"telegram.token": $("tg-token").value.trim(), "telegram.enabled": true}});
+  formsLoaded = false;
+}));
+const post = async (path, body) => { try { await api(path, body); } catch (err) { alert(t("err", err.message)); } refresh(); };
+$("wx-on").addEventListener("change", e => post("/api/settings", {changes: {"wechat.enabled": e.target.checked}}));
+$("wx-login").addEventListener("click", () => post("/api/wechat-login", {}));
+$("wx-code-btn").addEventListener("click", () => { post("/api/wechat-code", {code: $("wx-code").value}); $("wx-code").value = ""; });
+$("wx-unlink").addEventListener("click", () => { if (confirm(t("unlink_confirm"))) post("/api/wechat-unlink", {}); });
 $("pair-btn").addEventListener("click", async () => {
   const b = $("pair-btn"); b.disabled = true;
   try { const r = await api("/api/pair", {phone: $("phone").value}); showPairCode(r.code); }

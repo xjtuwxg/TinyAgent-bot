@@ -55,8 +55,9 @@ class WhatsApp:
     so the web UI can always offer a code to scan without a restart.
     """
 
-    def __init__(self, cfg: Config, store: Store, pair_phone: str = "", login_only: bool = False):
-        self.cfg, self.store = cfg, store
+    def __init__(self, cfg: Config, store: Store, app: App | None = None, pair_phone: str = "",
+                 login_only: bool = False):
+        self.cfg, self.store, self.app = cfg, store, app
         self.pair_phone, self.login_only = digits(pair_phone), login_only
         self.connected = False
         self.linked: bool | None = None   # None until the first client reports
@@ -73,7 +74,6 @@ class WhatsApp:
         self._names: dict[str, str] = {}
         self._groups: tuple[float, list[dict]] = (0.0, [])
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="wa")
-        self.app = App(cfg, store, send=self.send, typing=self.typing, owner_chats=self.owner_chats)
         self.client = None
         self._new_client()
 
@@ -100,7 +100,15 @@ class WhatsApp:
             threading.Thread(target=self._watch_qr, name="wa-qr", daemon=True).start()
         while True:
             try:
-                self.client.connect()      # returns once the client is stopped
+                if not (self.login_only or self.cfg.whatsapp.enabled):
+                    # Switched off in the settings (someone using only Telegram, say):
+                    # stay idle, and notice when it is switched back on.
+                    self.connected, self.linked = False, None
+                    time.sleep(2)
+                    if not self._quit:
+                        continue
+                else:
+                    self.client.connect()  # returns once the client is stopped
             except KeyboardInterrupt:
                 self._quit = True
             # Ctrl-C and SIGTERM end `connect` the same way a deliberate restart
@@ -119,6 +127,21 @@ class WhatsApp:
     def restart(self) -> None:
         """Drop this client; `run` brings up a fresh one (new QR codes if unlinked)."""
         threading.Thread(target=self.client.stop, daemon=True).start()
+
+    def state(self) -> dict:
+        qr = ""
+        if self.linked is False and self.qr:
+            import segno
+            qr = segno.make_qr(self.qr).svg_inline(scale=5, border=2, omitsize=True)
+        return {"enabled": self.cfg.whatsapp.enabled, "linked": self.linked, "connected": self.connected,
+                "number": self.me_pn, "name": self.me_name, "qr": qr,
+                "pair_code": "" if self.linked else self.pair_code}
+
+    def known_chats(self) -> list[dict]:
+        chats = []
+        if self.me_pn:
+            chats.append({"chat_id": f"{self.me_pn}@{USER_SERVER}", "name": "Message yourself", "kind": "self"})
+        return chats + [dict(g, kind="group") for g in self.groups()]
 
     def _watch_qr(self) -> None:
         while not self._quit:

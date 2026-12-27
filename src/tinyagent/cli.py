@@ -61,53 +61,75 @@ def cmd_doctor(args) -> None:
 
 
 def _lock(cfg):
-    """One WhatsApp connection per data directory: a second one silently kicks
-    the first off, so refuse to start instead."""
+    """One running agent per data directory: a second WhatsApp connection silently
+    kicks the first off and two Telegram pollers steal each other's messages, so
+    refuse to start instead."""
     import fcntl
     handle = open(cfg.home / "tinyagent.lock", "w")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        sys.exit(f"tinyagent is already connected to WhatsApp from {cfg.home} (the service?).\n"
+        sys.exit(f"tinyagent is already running from {cfg.home} (the service?).\n"
                  "Stop it first (`systemctl --user stop tinyagent`), or use `tinyagent chat`, "
                  "which works alongside it.")
     return handle
 
 
-def _wa(args, login_only: bool):
-    cfg = load_config()
-    args.lock = _lock(cfg)
-    from .whatsapp import WhatsApp
-    wa = WhatsApp(cfg, Store(cfg.db_path), pair_phone=getattr(args, "phone", "") or "",
-                  login_only=login_only)
-
+def _stop_on_signal(wa) -> None:
     def on_stop(signum, frame):
         wa._quit = True  # tell the reconnect loop this is a shutdown, not a restart
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, on_stop)
     signal.signal(signal.SIGINT, on_stop)
-    return wa
 
 
 def cmd_login(args) -> None:
-    _wa(args, login_only=True).run()
+    cfg = load_config()
+    args.lock = _lock(cfg)
+    from .whatsapp import WhatsApp
+    wa = WhatsApp(cfg, Store(cfg.db_path), pair_phone=args.phone or "", login_only=True)
+    _stop_on_signal(wa)
+    wa.run()
 
 
 def cmd_run(args) -> None:
-    from .scheduler import Scheduler
-    wa = _wa(args, login_only=False)
-    scheduler = Scheduler(wa.app, ready=lambda: wa.connected)
-    scheduler.start()
+    from . import web
+    from .channels import Router
+    from .core import App
     from .mail import MailWatcher
-    mail = MailWatcher(wa.app, ready=lambda: wa.connected)
+    from .scheduler import Scheduler
+    from .telegram import Telegram
+    from .wechat import WeChat
+    from .whatsapp import WhatsApp
+
+    cfg = load_config()
+    args.lock = _lock(cfg)
+    store = Store(cfg.db_path)
+    router = Router()
+    app = App(cfg, store, send=router.send, typing=router.typing,
+              owner_chats=router.owner_chats, connected=router.connected)
+    wa = WhatsApp(cfg, store, app, pair_phone=args.phone or "")
+    telegram = Telegram(cfg, store, app)
+    wechat = WeChat(cfg, store, app)
+    router.add("whatsapp", wa)
+    router.add("telegram", telegram)
+    router.add("wechat", wechat)
+    _stop_on_signal(wa)
+
+    telegram.start()
+    wechat.start()
+    scheduler = Scheduler(app)
+    scheduler.start()
+    mail = MailWatcher(app, ready=lambda: router.connected(store.kv_get("mail:chat") or ""))
     mail.start()  # idles until email is switched on in the settings
-    if wa.cfg.web.enabled:
-        from . import web
-        web.serve(web.Hub(wa.cfg, wa.store, wa, mail))
+    if cfg.web.enabled:
+        web.serve(web.Hub(cfg, store, router.channels, mail))
     try:
-        wa.run()
+        wa.run()  # the main thread belongs to WhatsApp, which also idles when switched off
     finally:
         scheduler.stop()
+        telegram.stop()
+        wechat.stop()
     if wa.failed:
         sys.exit(1)
 

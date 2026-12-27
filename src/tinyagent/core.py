@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Callable
 
 from . import backends
+from .channels import label_of
 from .config import Config
 from .mcp_server import format_tasks
 from .schedule import fmt_time
@@ -76,17 +77,20 @@ class Incoming:
     channel: str = "WhatsApp"
     chat_name: str = ""
     images: list[str] = field(default_factory=list)
+    addressed: bool = False   # the channel itself says this message is for the agent (a mention, a reply)
 
 
 class App:
     def __init__(self, cfg: Config, store: Store,
                  send: Callable[[str, str], None],
                  typing: Callable[[str, bool], None] | None = None,
-                 owner_chats: Callable[[], list[str]] | None = None):
+                 owner_chats: Callable[[], list[str]] | None = None,
+                 connected: Callable[[str], bool] | None = None):
         self.cfg, self.store = cfg, store
         self._send = send
         self._typing = typing or (lambda chat_id, on: None)
         self._owner_chats = owner_chats or (lambda: [])
+        self._connected = connected or (lambda chat_id: True)
         self._locks: dict[int, threading.Lock] = defaultdict(threading.Lock)
         # How slow side jobs (topic summaries) are run; tests make this synchronous.
         self.background = lambda fn: threading.Thread(target=fn, daemon=True).start()
@@ -99,10 +103,14 @@ class App:
         for i, chunk in enumerate(chunks):
             self._send(chat_id, (prefix if i == 0 else "") + chunk)
 
+    def reachable(self, conv_id: int) -> list[str]:
+        """Enabled chats of a conversation whose channel is online right now."""
+        return [c["chat_id"] for c in self.store.chats_of(conv_id) if self._connected(c["chat_id"])]
+
     def broadcast(self, conv_id: int, text: str) -> int:
-        chats = self.store.chats_of(conv_id)
-        for chat in chats:
-            self.send(chat["chat_id"], text)
+        chats = self.reachable(conv_id)
+        for chat_id in chats:
+            self.send(chat_id, text)
         return len(chats)
 
     # --- input -------------------------------------------------------------
@@ -151,7 +159,7 @@ class App:
         self.store.add_message(conv_id, "user", msg.sender, stored, msg.chat_id)
 
         trigger = self.cfg.trigger.lower()
-        if chat["mode"] != "always" and not (trigger and trigger in text.lower()):
+        if chat["mode"] != "always" and not msg.addressed and not (trigger and trigger in text.lower()):
             return
         if left_topic:
             self.send(msg.chat_id, f"(Back in the main chat after a break. "
@@ -229,7 +237,7 @@ class App:
             return "No topics yet. /topic <name> starts one."
         return "\n".join(lines) + ("" if current else "\n(you are in the main chat)")
 
-    def respond(self, conv_id: int, chat_id: str, actor: str, channel: str = "WhatsApp",
+    def respond(self, conv_id: int, chat_id: str, actor: str, channel: str = "",
                 images: list[str] | None = None, task_prompt: str = "") -> str | None:
         """Run the model on the conversation and deliver the reply."""
         with self._locks[conv_id]:
@@ -237,7 +245,7 @@ class App:
             try:
                 conv = self.store.conversation(conv_id)
                 req = backends.Request(
-                    system=self.system_prompt(conv_id, channel),
+                    system=self.system_prompt(conv_id, channel or label_of(chat_id)),
                     prompt=self.user_prompt(conv_id, task_prompt),
                     conv_id=conv_id, actor=actor, images=images or [],
                 )

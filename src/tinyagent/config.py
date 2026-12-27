@@ -78,6 +78,19 @@ port = 8787
 # serve it to your own devices on your tailnet.
 listen = "127.0.0.1"
 
+# Channels. Easiest to set up from the settings page.
+[whatsapp]
+enabled = true
+
+[telegram]
+enabled = false
+# The bot token from @BotFather. Or set TINYAGENT_TELEGRAM_TOKEN.
+token = ""
+
+# WeChat is linked by scanning a code on the settings page.
+[wechat]
+enabled = false
+
 [codex]
 bin = "codex"
 model = ""
@@ -143,6 +156,25 @@ class MailConfig:
 
 
 @dataclass
+class WhatsAppConfig:
+    enabled: bool = True
+
+
+@dataclass
+class TelegramConfig:
+    enabled: bool = False
+    token: str = ""
+    owners: list[str] = field(default_factory=list)
+    api: str = "https://api.telegram.org"
+
+
+@dataclass
+class WeChatConfig:
+    enabled: bool = False
+    api: str = "https://ilinkai.weixin.qq.com"
+
+
+@dataclass
 class WebConfig:
     enabled: bool = True
     port: int = 8787
@@ -165,6 +197,9 @@ class Config:
     codex: CliConfig = field(default_factory=lambda: CliConfig(bin="codex"))
     mail: MailConfig = field(default_factory=MailConfig)
     web: WebConfig = field(default_factory=WebConfig)
+    whatsapp: WhatsAppConfig = field(default_factory=WhatsAppConfig)
+    telegram: TelegramConfig = field(default_factory=TelegramConfig)
+    wechat: WeChatConfig = field(default_factory=WeChatConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -214,7 +249,7 @@ def load_config(home: Path | None = None) -> Config:
         if key in data:
             setattr(cfg, key, data[key])
     cfg.owners = [digits(str(o)) for o in data.get("owners", [])]
-    for name in ("claude", "codex", "mail", "web"):
+    for name in ("claude", "codex", "mail", "web", "whatsapp", "telegram", "wechat"):
         section = data.get(name, {})
         cli = getattr(cfg, name)
         for key, value in section.items():
@@ -228,6 +263,8 @@ def load_config(home: Path | None = None) -> Config:
     # Environment overrides, mostly for Docker.
     if os.environ.get("TINYAGENT_BACKEND"):
         cfg.backend = os.environ["TINYAGENT_BACKEND"]
+    if os.environ.get("TINYAGENT_TELEGRAM_TOKEN"):
+        cfg.telegram.token, cfg.telegram.enabled = os.environ["TINYAGENT_TELEGRAM_TOKEN"], True
     if os.environ.get("TINYAGENT_MAIL_PASSWORD"):
         cfg.mail.password = os.environ["TINYAGENT_MAIL_PASSWORD"]
     if os.environ.get("TINYAGENT_OWNERS"):
@@ -246,7 +283,12 @@ EDITABLE: dict[str, type] = {
     "mail.enabled": bool, "mail.host": str, "mail.user": str, "mail.password": str,
     "mail.folder": str, "mail.language": str, "mail.senders": list, "mail.reminders": bool,
     "web.listen": str, "web.port": int,
+    "whatsapp.enabled": bool,
+    "telegram.enabled": bool, "telegram.token": str, "telegram.owners": list,
+    "wechat.enabled": bool,
 }
+# Never sent to the browser; an empty value from the page means "keep the saved one".
+SECRETS = ("mail.password", "telegram.token")
 CHOICES = {
     "backend": ("auto", "claude", "codex", "echo"),
     "codex.sandbox": ("read-only", "workspace-write", "danger-full-access"),

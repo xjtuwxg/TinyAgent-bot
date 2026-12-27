@@ -458,13 +458,21 @@ def test_guide_and_service_commands(env, capsys, monkeypatch):
 
 
 class FakeWA:
-    linked, connected, me_pn, me_name, qr, pair_code = True, True, "15550001111", "Xiao", b"", ""
+    connected, restarts = True, 0
 
-    def groups(self):
-        return [{"chat_id": "123@g.us", "name": "Family"}]
+    def state(self):
+        return {"enabled": True, "linked": True, "connected": True, "number": "15550001111",
+                "name": "Xiao", "qr": "", "pair_code": ""}
+
+    def known_chats(self):
+        return [{"chat_id": "15550001111@s.whatsapp.net", "name": "Message yourself", "kind": "self"},
+                {"chat_id": "123@g.us", "name": "Family", "kind": "group"}]
 
     def request_pair_code(self, phone):
         return "ABCD-EFGH"
+
+    def restart(self):
+        FakeWA.restarts += 1
 
 
 @pytest.fixture
@@ -473,7 +481,7 @@ def ui(env):
     from tinyagent import web
     cfg, store, app, sent = env
     cfg.web.port = 0
-    hub = web.Hub(cfg, store, FakeWA())
+    hub = web.Hub(cfg, store, {"whatsapp": FakeWA()})
     tok = web.token(cfg)
     server = web.ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(hub, tok))
     import threading
@@ -526,7 +534,7 @@ def test_web_requires_the_token(ui):
 def test_web_state_and_settings(ui):
     call, cfg, store, tok, base = ui
     status, state = call("/api/state")
-    assert status == 200 and state["whatsapp"]["linked"] is True
+    assert status == 200 and state["channels"]["whatsapp"]["linked"] is True
     assert [c["name"] for c in state["chats"]] == ["Message yourself", "Family"]
     assert all(c["mode"] == "off" for c in state["chats"])
 
@@ -545,7 +553,7 @@ def test_web_state_and_settings(ui):
     assert reloaded.codex.network_access is True and reloaded.mail.password == "secret-app-pass"
     assert (cfg.home / "settings.json").stat().st_mode & 0o077 == 0              # holds a password
     status, state = call("/api/state")
-    assert state["settings"]["mail.password"] == "" and state["mail"]["has_password"] is True
+    assert state["settings"]["mail.password"] == "" and state["saved"]["mail.password"] is True
     assert "secret-app-pass" not in json.dumps(state)
     assert call("/api/settings", {"changes": {"mail.password": ""}})[0] == 200    # blank keeps it
     assert cfg.mail.password == "secret-app-pass"
@@ -554,6 +562,10 @@ def test_web_state_and_settings(ui):
         status, body = call("/api/settings", {"changes": bad})
         assert status == 400 and body["error"]
     assert call("/api/pair", {"phone": "15550001111"})[1]["code"] == "ABCD-EFGH"
+    assert call("/api/settings", {"changes": {"whatsapp.enabled": False, "telegram.token": "123:abc"}})[0] == 200
+    assert FakeWA.restarts == 1 and cfg.whatsapp.enabled is False
+    status, state = call("/api/state")
+    assert state["saved"]["telegram.token"] is True and "123:abc" not in json.dumps(state)
 
 
 def test_web_session_view_and_deletes(ui, env):
@@ -570,6 +582,259 @@ def test_web_session_view_and_deletes(ui, env):
     assert call("/api/task-delete", {"session": conv, "id": tid})[0] == 200
     assert store.memories(conv) == [] and store.tasks(conv) == []
     assert call("/api/session?id=9999")[0] == 400
+
+
+class FakeTelegramAPI:
+    """Just enough of the Bot API: queued updates in, sent messages out."""
+
+    def __init__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        api = self
+        self.updates, self.sent, self.next_id, self.calls = [], [], 1, []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                token, method = self.path.strip("/").split("/")
+                api.calls.append(method)
+                if token != "bot123:good":
+                    out, code = {"ok": False, "description": "Unauthorized"}, 401
+                elif method == "getMe":
+                    out, code = {"ok": True, "result": {"id": 999, "username": "tiny_test_bot"}}, 200
+                elif method == "getUpdates":
+                    ready = [u for u in api.updates if u["update_id"] >= body.get("offset", 0)]
+                    if not ready:
+                        time.sleep(0.05)
+                    out, code = {"ok": True, "result": ready}, 200
+                else:
+                    if method == "sendMessage":
+                        api.sent.append((body["chat_id"], body["text"]))
+                    out, code = {"ok": True, "result": True}, 200
+                raw = json.dumps(out).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def push(self, chat_id, user_id, name, text, kind="private", title=None, **extra):
+        message = {"chat": {"id": chat_id, "type": kind, "title": title},
+                   "from": {"id": user_id, "first_name": name}, "text": text, **extra}
+        self.updates.append({"update_id": self.next_id, "message": message})
+        self.next_id += 1
+
+
+def wait_for(cond, seconds=5):
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_telegram_end_to_end(env):
+    from tinyagent.channels import Router, seen_chats
+    from tinyagent.telegram import Telegram
+    cfg, store, _, _ = env
+    api = FakeTelegramAPI()
+    cfg.telegram.api, cfg.telegram.token, cfg.telegram.enabled = api.url, "123:good", True
+    router = Router()
+    app = App(cfg, store, send=router.send, typing=router.typing,
+              owner_chats=router.owner_chats, connected=router.connected)
+    tg = Telegram(cfg, store, app)
+    router.add("telegram", tg)
+    tg.start()
+    try:
+        assert wait_for(lambda: tg.connected) and tg.username == "tiny_test_bot"
+        code = tg.pair_code()
+
+        api.push(50, 50, "Eve", "hello bot")                       # a stranger: silence, but listed
+        assert wait_for(lambda: seen_chats(store, "tg:"))
+        assert api.sent == [] and store.chat("tg:50") is None
+        assert seen_chats(store, "tg:") == [{"chat_id": "tg:50", "name": "Eve", "kind": "person"}]
+        api.push(50, 50, "Eve", "/start WRONG1")
+        api.push(7, 7, "Xiao", f"/start {code}")                   # the owner claims the bot
+        assert wait_for(lambda: len(api.sent) == 1)
+        assert api.sent[0][0] == 7 and "Linked" in api.sent[0][1]
+        assert cfg.telegram.owners == ["7"] and store.chat("tg:7")["mode"] == "always"
+        assert tg.pair_code() != code                              # single use
+        assert load_config(cfg.home).telegram.owners == ["7"]      # survives a restart
+
+        api.push(7, 7, "Xiao", "what is 2+2")
+        assert wait_for(lambda: len(api.sent) == 2) and api.sent[1][1].startswith("echo:")
+        assert "sendChatAction" in api.calls
+
+        api.push(-100, 7, "Xiao", "/enable@tiny_test_bot", kind="supergroup", title="Family")
+        assert wait_for(lambda: len(api.sent) == 3) and store.chat("tg:-100")["mode"] == "trigger"
+        api.push(-100, 8, "Ann", "dinner at six?", kind="supergroup", title="Family")
+        api.push(-100, 8, "Ann", "/help@some_other_bot", kind="supergroup", title="Family")
+        api.push(-100, 8, "Ann", "@Tiny_Test_Bot what did I ask?", kind="supergroup", title="Family")
+        assert wait_for(lambda: len(api.sent) == 4)
+        assert api.sent[3][0] == -100
+        conv = store.chat("tg:-100")["conv_id"]
+        assert "Ann: dinner at six?" in app.user_prompt(conv)
+        assert "/help" not in app.user_prompt(conv)                # addressed to another bot
+
+        cfg.telegram.token = "bad"                                 # a wrong token is reported, not fatal
+        assert wait_for(lambda: tg.error == "Unauthorized") and not tg.connected
+        assert app.reachable(conv) == []                           # tasks wait while it is offline
+    finally:
+        tg.stop()
+        api.server.shutdown()
+
+
+class FakeILink:
+    """Tencent's iLink bot service, reduced to what the WeChat channel uses."""
+
+    def __init__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        api = self
+        self.status, self.inbox, self.sent, self.typing, self.token = ["wait", "scaned", "confirmed"], [], [], [], "tok-1"
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, data):
+                raw = json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                assert self.headers["iLink-App-Id"] == "bot"
+                status = api.status.pop(0) if len(api.status) > 1 else api.status[0]
+                out = {"status": status}
+                if status == "confirmed":
+                    out.update(bot_token=api.token, ilink_bot_id="b0f5@im.bot", ilink_user_id="me@im.wechat",
+                               baseurl=api.url)
+                self.reply(out)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                path = self.path.split("?")[0]
+                if path == "/ilink/bot/get_bot_qrcode":
+                    return self.reply({"qrcode": "KEY", "qrcode_img_content": "https://liteapp.weixin.qq.com/q/x", "ret": 0})
+                if self.headers.get("Authorization") != f"Bearer {api.token}":
+                    return self.reply({"errcode": -14, "errmsg": "session timeout"})
+                assert body["base_info"]["channel_version"] and self.headers["AuthorizationType"] == "ilink_bot_token"
+                if path == "/ilink/bot/getupdates":
+                    msgs, api.inbox = api.inbox, []
+                    if not msgs:
+                        time.sleep(0.05)
+                    return self.reply({"ret": 0, "msgs": msgs, "get_updates_buf": f"cur{len(api.sent)}"})
+                if path == "/ilink/bot/sendmessage":
+                    m = body["msg"]
+                    if m["context_token"] == "stale":
+                        return self.reply({"ret": -2, "errmsg": "rejected"})
+                    api.sent.append((m["to_user_id"], m["context_token"], m["item_list"][0]["text_item"]["text"]))
+                    return self.reply({"ret": 0})
+                if path == "/ilink/bot/getconfig":
+                    return self.reply({"ret": 0, "typing_ticket": "T"})
+                if path == "/ilink/bot/sendtyping":
+                    api.typing.append(body["status"])
+                    return self.reply({"ret": 0})
+                self.reply({"ret": -1})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def push(self, user, text, ctx="c1", kind=1):
+        item = {"type": 1, "text_item": {"text": text}} if kind == 1 else {"type": 3, "voice_item": {"text": text}}
+        self.inbox.append({"message_type": 1, "from_user_id": user, "context_token": ctx, "item_list": [item]})
+
+
+def test_wechat_end_to_end(env):
+    from tinyagent.channels import Router
+    from tinyagent.wechat import WeChat
+    cfg, store, _, _ = env
+    api = FakeILink()
+    cfg.wechat.api, cfg.wechat.enabled = api.url, True
+    router = Router()
+    app = App(cfg, store, send=router.send, typing=router.typing,
+              owner_chats=router.owner_chats, connected=router.connected)
+    wx = WeChat(cfg, store, app)
+    router.add("wechat", wx)
+    wx.start()
+    try:
+        assert wx.state()["linked"] is False and not wx.connected
+        wx.start_login()
+        assert wait_for(lambda: wx.state()["linked"], 10)
+        assert wx.account["owner"] == "me@im.wechat" and wait_for(lambda: wx.connected)
+        assert WeChat(cfg, store, app).account["token"] == "tok-1"        # the link survives a restart
+
+        api.push("me@im.wechat", "hello")
+        assert wait_for(lambda: len(api.sent) == 1)
+        assert api.sent[0][:2] == ("me@im.wechat", "c1") and api.sent[0][2].startswith("echo:")
+        assert store.chat("wx:me@im.wechat")["mode"] == "always"          # the owner's chat needs no switch
+        assert wait_for(lambda: 2 in api.typing)                          # typing shown, then cancelled
+        api.push("me@im.wechat", "transcribed voice note", ctx="c2", kind=3)
+        assert wait_for(lambda: len(api.sent) == 2) and api.sent[1][1] == "c2"
+        assert "transcribed voice note" in app.user_prompt(store.chat("wx:me@im.wechat")["conv_id"])
+
+        api.push("stranger@im.wechat", "hi")                              # someone else: silence
+        time.sleep(0.3)
+        assert len(api.sent) == 2 and store.chat("wx:stranger@im.wechat") is None
+
+        # The bot may only answer: ten replies per context, and only for a day.
+        conv = store.chat("wx:me@im.wechat")["conv_id"]
+        assert app.reachable(conv) == ["wx:me@im.wechat"]
+        for _ in range(9):
+            wx.send("wx:me@im.wechat", "x")
+        assert app.reachable(conv) == []
+        with pytest.raises(RuntimeError):
+            wx.send("wx:me@im.wechat", "eleventh")
+        tid = store.add_task(conv, "Me", "message", "call mom", "", time.time() - 1)
+        assert Scheduler(app).tick() == 0                                 # the reminder waits…
+        api.push("me@im.wechat", "I'm back", ctx="c3")
+        assert wait_for(lambda: app.reachable(conv) == ["wx:me@im.wechat"])
+        assert wait_for(lambda: any(s[2].startswith("echo:") and s[1] == "c3" for s in api.sent))
+        assert Scheduler(app).tick() == 1 and api.sent[-1][2] == "⏰ call mom"  # …and is delivered then
+        assert store.tasks(conv) == [] and tid
+
+        api.token = "rotated"                                             # the service drops the session
+        assert wait_for(lambda: not wx.state()["linked"]) and "expired" in wx.state()["error"]
+    finally:
+        wx.stop()
+        api.server.shutdown()
+
+
+def test_router_picks_the_channel_by_chat_id():
+    from tinyagent.channels import Router, channel_of, label_of
+
+    class Ch:
+        def __init__(self, connected=True):
+            self.connected, self.out = connected, []
+
+        def send(self, chat_id, text):
+            self.out.append((chat_id, text))
+
+        def owner_chats(self):
+            return ["owner"]
+
+    assert [channel_of(c) for c in ("tg:1", "wx:abc", "cli:x", "1@g.us")] == ["telegram", "wechat", "cli", "whatsapp"]
+    assert label_of("tg:1") == "Telegram"
+    router, wa, tg = Router(), Ch(), Ch(connected=False)
+    router.add("whatsapp", wa)
+    router.add("telegram", tg)
+    router.send("1@g.us", "a")
+    router.send("tg:5", "b")
+    assert wa.out == [("1@g.us", "a")] and tg.out == [("tg:5", "b")]
+    assert router.connected("1@g.us") and not router.connected("tg:5") and not router.connected("wx:1")
+    assert router.owner_chats() == ["owner"]                       # only from channels that are online
+    with pytest.raises(RuntimeError):
+        router.send("wx:1", "c")
 
 
 def test_split_text():

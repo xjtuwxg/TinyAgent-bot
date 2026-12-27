@@ -76,6 +76,11 @@ Check: a line containing `ready`. This takes up to a minute.
 
 ## 4. Link WhatsApp — a human step
 
+tinyagent also works over **Telegram** and **WeChat**. Ask which app they want. If it is not
+WhatsApp, skip this step: do step 5, then give them the address from `tinyagent web` — both are
+set up on that page (Telegram: a bot token from @BotFather; WeChat: a code to scan), and
+WhatsApp can be switched off there. Continue with step 6 using the app they chose.
+
 Before starting, tell the person two things and let them decide:
 
 - tinyagent joins their WhatsApp as a *linked device*, like WhatsApp Web. It then answers in
@@ -101,7 +106,7 @@ number instead" → type the code.* The command prints `Linked.` and exits when 
   see your terminal directly.
 - Alternative, if they would rather scan: skip this step, do step 5 first, then give them the
   address from `tinyagent web`. The page shows the QR code and refreshes it by itself.
-- `already connected … (the service?)` means tinyagent is already running here; it is linked.
+- `already running … (the service?)` means tinyagent is already running here; it is linked.
 
 Check: `Linked.` was printed.
 

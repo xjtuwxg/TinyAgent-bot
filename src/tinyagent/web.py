@@ -24,7 +24,8 @@ from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, backends
-from .config import EDITABLE, Config, save_settings
+from .channels import LABELS, channel_of
+from .config import EDITABLE, SECRETS, Config, save_settings
 from .mcp_server import format_tasks
 from .schedule import fmt_time
 from .store import Store
@@ -88,37 +89,35 @@ def urls(cfg: Config) -> list[str]:
 
 
 class Hub:
-    """What the page needs from the running agent. `wa` and `mail` may be None in tests."""
+    """What the page needs from the running agent.
 
-    def __init__(self, cfg: Config, store: Store, wa=None, mail=None):
-        self.cfg, self.store, self.wa, self.mail = cfg, store, wa, mail
+    `channels` maps a name ("whatsapp", "telegram", …) to the running channel;
+    each offers `state()`, `known_chats()` and `connected`. `mail` may be None.
+    """
+
+    def __init__(self, cfg: Config, store: Store, channels: dict | None = None, mail=None):
+        self.cfg, self.store, self.channels, self.mail = cfg, store, channels or {}, mail
         self.started = time.time()
 
     # --- reading -------------------------------------------------------------
     def state(self) -> dict:
-        cfg, wa = self.cfg, self.wa
+        cfg = self.cfg
         settings = {}
         for key in EDITABLE:
             section, _, name = key.rpartition(".")
             settings[key] = getattr(getattr(cfg, section) if section else cfg, name)
-        settings["mail.password"] = ""  # write-only: never sent to the browser
-        whatsapp = {"linked": None, "connected": False, "number": "", "name": "", "qr": "",
-                    "pair_code": ""}
-        if wa is not None:
-            whatsapp.update(linked=wa.linked, connected=wa.connected, number=wa.me_pn,
-                            name=wa.me_name, pair_code=wa.pair_code if not wa.linked else "")
-            if wa.linked is False and wa.qr:
-                import segno
-                whatsapp["qr"] = segno.make_qr(wa.qr).svg_inline(scale=5, border=2, omitsize=True)
+        saved = {key: bool(settings[key]) for key in SECRETS}
+        for key in SECRETS:
+            settings[key] = ""  # write-only: never sent to the browser
         mail = self.mail
         return {
             "version": __version__,
             "uptime": int(time.time() - self.started),
             "backends": {"installed": backends.available(cfg), "order": backends.order(cfg)},
-            "whatsapp": whatsapp,
+            "channels": {name: channel.state() for name, channel in self.channels.items()},
             "settings": settings,
-            "mail": {"has_password": bool(cfg.mail.password),
-                     "target": self.store.kv_get("mail:chat") or "",
+            "saved": saved,
+            "mail": {"target": self.store.kv_get("mail:chat") or "",
                      "last_check": fmt_time(mail.last_check, cfg.tz) if mail and mail.last_check else "",
                      "last_error": mail.last_error if mail else ""},
             "chats": self.chats(),
@@ -127,8 +126,7 @@ class Hub:
         }
 
     def chats(self) -> list[dict]:
-        """Every place the agent could work: its own chat, known chats, joined groups."""
-        wa = self.wa
+        """Every place the agent could work: chats the channels know of, plus those already set up."""
         known = {c["chat_id"]: c for c in self.store.all_chats()}
         rows: dict[str, dict] = {}
 
@@ -136,17 +134,18 @@ class Hub:
             c = known.get(chat_id)
             rows[chat_id] = {
                 "chat_id": chat_id, "name": (c["name"] if c and c["name"] else name) or chat_id,
-                "kind": kind, "session": c["conv_id"] if c else None,
+                "kind": kind, "channel": LABELS[channel_of(chat_id)],
+                "session": c["conv_id"] if c else None,
                 "mode": (c["mode"] if c["enabled"] else "off") if c else "off",
             }
 
-        if wa is not None and wa.me_pn:
-            add(f"{wa.me_pn}@s.whatsapp.net", "Message yourself", "self")
-        for g in (wa.groups() if wa is not None else []):
-            add(g["chat_id"], g["name"], "group")
+        for channel in self.channels.values():
+            for chat in channel.known_chats():
+                add(chat["chat_id"], chat["name"], chat["kind"])
         for chat_id, c in known.items():
-            if chat_id not in rows and not chat_id.startswith("cli:"):
-                add(chat_id, c["name"], "group" if chat_id.endswith("@g.us") else "person")
+            if chat_id not in rows and channel_of(chat_id) != "cli":
+                kind = "group" if chat_id.endswith("@g.us") or chat_id.startswith("tg:-") else "person"
+                add(chat_id, c["name"], kind)
         order = {"self": 0, "group": 1, "person": 2}
         return sorted(rows.values(), key=lambda r: (r["mode"] == "off", order[r["kind"]], r["name"].lower()))
 
@@ -170,13 +169,16 @@ class Hub:
 
     # --- changing ------------------------------------------------------------
     def act(self, action: str, body: dict) -> dict:
-        store, cfg, wa = self.store, self.cfg, self.wa
+        store, cfg, wa = self.store, self.cfg, self.channels.get("whatsapp")
         if action == "settings":
             changes = dict(body.get("changes") or {})
-            if changes.get("mail.password") == "":
-                changes.pop("mail.password")  # blank means "keep the saved one"
+            for key in SECRETS:
+                if changes.get(key) == "":
+                    changes.pop(key)  # blank means "keep the saved one"
             save_settings(cfg, changes)
             log.info("settings changed: %s", ", ".join(sorted(changes)) or "nothing")
+            if "whatsapp.enabled" in changes and wa is not None:
+                wa.restart()  # leave or re-enter its connection loop now
         elif action == "chat":
             chat_id, mode = str(body.get("chat_id", "")), body.get("mode")
             if not chat_id or mode not in ("off", "trigger", "always"):
@@ -218,10 +220,23 @@ class Hub:
             if wa is None:
                 raise ValueError("WhatsApp is not running")
             wa.unlink()
+        elif action in ("wechat-login", "wechat-code", "wechat-unlink"):
+            wechat = self.channels.get("wechat")
+            if wechat is None:
+                raise ValueError("WeChat is not running")
+            if action == "wechat-login":
+                wechat.start_login()
+            elif action == "wechat-code":
+                wechat.submit_code(str(body.get("code", "")))
+            else:
+                wechat.unlink()
         elif action == "memory-delete":
             store.delete_memory(int(body["session"]), int(body["id"]))
         elif action == "task-delete":
             store.delete_task(int(body["session"]), int(body["id"]))
+        elif action == "forget-chat":
+            # Drop someone who wrote to the bot from the list of chats on offer.
+            store.kv_delete(f"seen:{body.get('chat_id', '')}")
         else:
             raise ValueError(f"unknown action {action}")
         return {}
