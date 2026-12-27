@@ -120,6 +120,17 @@ class App:
             if self.command(msg, chat, text):
                 return
         if chat is None or not chat["enabled"]:
+            # The owner calling the agent in a chat that is not switched on would
+            # otherwise meet silence. Explain — privately, never in that chat.
+            trigger = self.cfg.trigger.lower()
+            if (msg.is_owner and trigger and trigger in text.lower()
+                    and self.store.kv_get(f"hint:{msg.chat_id}", max_age=3600) is None):
+                self.store.kv_set(f"hint:{msg.chat_id}", "1")
+                where = msg.chat_name or msg.chat_id
+                for owner_chat in self._owner_chats():
+                    self.send(owner_chat, f"You called me in \"{where}\", but I am not enabled there. "
+                              f"Send /enable in that chat (I then answer messages containing "
+                              f"{self.cfg.trigger}), or /enable always to answer everything.")
             return
 
         conv_id = chat["conv_id"]

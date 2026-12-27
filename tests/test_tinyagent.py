@@ -312,6 +312,20 @@ def test_old_database_is_migrated(tmp_path):
     assert len(store.recent_messages(1, 10)) == 2
 
 
+def test_owner_gets_a_private_hint_in_a_chat_that_is_not_enabled(env):
+    _, store, app, sent = env
+    grp = dict(is_group=True, is_owner=True, from_me=True, chat_name="Family")
+    app.handle(msg("grp", "Xiao", "hello everyone", **grp))
+    assert sent == []                                  # ordinary talk: stay silent
+    app.handle(msg("grp", "Xiao", "@ai are you there?", **grp))
+    assert len(sent) == 1 and sent[0][0] == "owner" and "/enable" in sent[0][1] and "Family" in sent[0][1]
+    app.handle(msg("grp", "Xiao", "@ai hello??", **grp))
+    assert len(sent) == 1                              # not repeated within the hour
+    app.handle(msg("grp", "Ann", "@ai hi", is_group=True))
+    assert len(sent) == 1                              # only the owner is told
+    assert store.chat("grp") is None
+
+
 def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)
