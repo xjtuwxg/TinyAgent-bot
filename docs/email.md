@@ -47,10 +47,17 @@ In a chat, `/mail` shows where mail goes, `/mail here <rule>` points a rule at t
 
 ## How rules are matched
 
-The first rule in the list that matches takes the email. A rule matches when the email is in
-its mailbox (or the rule says any mailbox), its sender contains one of the rule's sender
-texts (if any are given) and its subject contains one of the rule's subject words (if any).
-Matching ignores upper and lower case.
+The first rule in the list that matches takes the email. Inside one rule:
+
+- the email has to be in the rule's mailbox, unless the rule says any mailbox;
+- several words in one box are alternatives: `Riverside, Brookfield` means either;
+- when both the sender box and the subject box are filled in, the rule says whether **both**
+  must match or **either** is enough; a box left empty asks for nothing;
+- *but not if the subject contains* always wins: an email with one of those words is skipped
+  by this rule, whatever else matches.
+
+Matching ignores upper and lower case. For anything these cannot express, use two rules that
+point at the same chat.
 
 ## What is posted
 

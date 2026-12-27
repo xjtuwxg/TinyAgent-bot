@@ -412,6 +412,45 @@ def test_mail_rules_route_by_mailbox_sender_and_subject(env, monkeypatch):
     assert [r["name"] for r in book.rules] == ["Riverside"]           # its rules go with it
 
 
+def test_mail_rule_both_either_and_exclusions(env, monkeypatch):
+    from tinyagent.mail import Mail
+    watcher, account, school, news, _ = mail_setup(env, monkeypatch)
+    book = watcher.book
+    for rule in list(book.rules):
+        book.delete_rule(rule["id"])
+    rule = book.save_rule({"name": "R", "senders": ["landmark"], "subjects": ["riverside", "brookfield"]})
+
+    def hit(sender, subject):
+        return book.match(account, Mail("<x>", sender, subject, "", "", [])) is not None
+
+    assert rule["match"] == "all"                                  # the default: both boxes must match
+    assert hit("news@Landmark.com", "RIVERSIDE budget") and hit("news@landmark.com", "Brookfield zoo")
+    assert not hit("news@landmark.com", "Oak Park news") and not hit("other@patch.com", "Riverside budget")
+
+    book.save_rule({"id": rule["id"], "match": "any"})             # either box is enough
+    assert hit("news@landmark.com", "Oak Park news") and hit("other@patch.com", "Riverside budget")
+    assert not hit("other@patch.com", "Oak Park news")
+
+    book.save_rule({"id": rule["id"], "exclude": "Riverside, CA , sale"})
+    assert book.rule(rule["id"])["exclude"] == ["Riverside", "CA", "sale"]   # comma separated, like the others
+    book.save_rule({"id": rule["id"], "exclude": ["California", "sale"]})
+    assert not hit("news@landmark.com", "Riverside, California wildfire")    # an exclusion always wins
+    assert not hit("other@patch.com", "Riverside yard SALE") and hit("other@patch.com", "Riverside budget")
+
+    book.save_rule({"id": rule["id"], "senders": [], "match": "any"})        # one box empty: the other decides
+    assert hit("anyone@x.com", "Riverside budget") and not hit("news@landmark.com", "Oak Park news")
+    with pytest.raises(ValueError):
+        book.save_rule({"id": rule["id"], "match": "sometimes"})
+    from tinyagent.mail import MailBook
+    stored = json.loads(book.path.read_text())                     # a file written before these options existed
+    for old in stored["rules"]:
+        old.pop("match"); old.pop("exclude")
+    book.path.write_text(json.dumps(stored))
+    older = MailBook(env[0], env[1])
+    assert older.rules[0]["match"] == "all" and older.rules[0]["exclude"] == []
+    assert older.save_rule({"id": rule["id"], "name": "Renamed"})["name"] == "Renamed"   # still editable
+
+
 def test_mail_each_email_with_reminders(env, monkeypatch):
     from datetime import datetime, timedelta
     from tinyagent.mail import parse

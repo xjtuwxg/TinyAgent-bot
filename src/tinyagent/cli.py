@@ -247,7 +247,9 @@ def cmd_mail(args) -> None:
         how = f"daily digest at {rule['time']}" if rule["mode"] == "digest" else "each email"
         print(f"  rule {rule['name']}: {account['user'] if account else 'any mailbox'}"
               f"{' from ' + ', '.join(rule['senders']) if rule['senders'] else ''}"
+              f"{(' OR' if rule.get('match') == 'any' else ' AND') if rule['senders'] and rule['subjects'] else ''}"
               f"{' subject ' + ', '.join(rule['subjects']) if rule['subjects'] else ''}"
+              f"{' but not ' + ', '.join(rule['exclude']) if rule.get('exclude') else ''}"
               f" → {how} → {(chat['name'] or rule['chat']) if chat else 'no chat yet'}")
     if not book.accounts:
         print("No mailbox yet. Add one on the settings page (`tinyagent web`).")

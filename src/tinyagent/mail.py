@@ -129,7 +129,8 @@ def read_reply(text: str) -> tuple[str, list[dict]]:
 
 # --- mailboxes and rules ----------------------------------------------------------
 ACCOUNT_FIELDS = {"name": "", "host": "imap.gmail.com", "port": 993, "user": "", "password": "", "folder": "INBOX"}
-RULE_FIELDS = {"name": "", "account": "", "senders": [], "subjects": [], "chat": "", "mode": "each",
+RULE_FIELDS = {"name": "", "account": "", "senders": [], "subjects": [], "match": "all", "exclude": [],
+               "chat": "", "mode": "each",
                "time": "07:00", "style": "action", "reminders": True, "language": ""}
 
 
@@ -147,7 +148,9 @@ class MailBook:
     def load(self) -> None:
         try:
             data = json.loads(self.path.read_text())
-            self.accounts, self.rules = list(data.get("accounts", [])), list(data.get("rules", []))
+            # Fill in options added since the file was written, so older rules keep working.
+            self.accounts = [{**ACCOUNT_FIELDS, **a} for a in data.get("accounts", [])]
+            self.rules = [{**RULE_FIELDS, **r} for r in data.get("rules", [])]
         except (OSError, json.JSONDecodeError):
             self.accounts, self.rules = [], []
             self._migrate()
@@ -225,6 +228,8 @@ class MailBook:
                 else:
                     value = str(value).strip()
                 rule[key] = value
+            if rule["match"] not in ("all", "any"):
+                raise ValueError("match must be all or any")
             if rule["mode"] not in ("each", "digest"):
                 raise ValueError("mode must be each or digest")
             if rule["style"] not in ("action", "news"):
@@ -253,11 +258,18 @@ class MailBook:
         for rule in self.rules:
             if rule["account"] and rule["account"] != account["id"]:
                 continue
-            if rule["senders"] and not any(s.lower() in sender for s in rule["senders"]):
+            if any(word.lower() in subject for word in rule.get("exclude", [])):
                 continue
-            if rule["subjects"] and not any(s.lower() in subject for s in rule["subjects"]):
-                continue
-            return rule
+            # Within a box the words are alternatives. Between the sender box and
+            # the subject box it is "both" or "either", as the rule says; a box
+            # left empty asks for nothing.
+            tests = []
+            if rule["senders"]:
+                tests.append(any(s.lower() in sender for s in rule["senders"]))
+            if rule["subjects"]:
+                tests.append(any(s.lower() in subject for s in rule["subjects"]))
+            if not tests or (any(tests) if rule.get("match") == "any" else all(tests)):
+                return rule
         return None
 
     def public(self) -> dict:
