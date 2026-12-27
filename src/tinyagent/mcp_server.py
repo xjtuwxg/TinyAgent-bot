@@ -169,7 +169,7 @@ def serve(cfg: Config, conv_id: int, actor: str, stdin=None, stdout=None) -> Non
             reply(msg_id, {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "tinyagent", "version": "0.1.3"},
+                "serverInfo": {"name": "tinyagent", "version": "0.1.4"},
             })
         elif method == "ping":
             reply(msg_id, {})

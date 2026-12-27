@@ -80,6 +80,10 @@ Just talk. Memory and reminders work in plain language; commands are there when 
 recorded, and messages containing `@ai` get an answer — or have each person chat privately and
 link the two chats with `/share` and `/join`.
 
+**Looking inside.** On the host, `tinyagent sessions` lists every session and the chats in it;
+`tinyagent show <id>` prints its memories, tasks and recent messages. After 6 hours of silence
+the next message starts a fresh context on its own (`auto_new_hours` in `config.toml`).
+
 ## How it works
 
 ```

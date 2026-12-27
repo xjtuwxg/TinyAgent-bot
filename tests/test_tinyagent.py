@@ -191,6 +191,45 @@ def test_prompt_prefix_is_stable_between_turns(env):
     assert stable >= 20  # the window start only moves once per block of messages
 
 
+def test_auto_new_after_idle(env):
+    cfg, store, app, _ = env
+    cfg.auto_new_hours = 6
+    app.handle(msg("me", "Xiao", "thesis outline talk", is_self_chat=True, is_owner=True))
+    conv = store.chat("me")["conv_id"]
+    store.add_memory(conv, "Xiao", "likes tea")
+    app.handle(msg("me", "Xiao", "more thesis", is_self_chat=True, is_owner=True))
+    assert "thesis outline talk" in app.user_prompt(conv)  # no gap, context kept
+
+    store.db.execute("UPDATE messages SET ts = ts - 7 * 3600")  # pretend 7 hours passed
+    store.db.commit()
+    app.handle(msg("me", "Xiao", "what is the weather", is_self_chat=True, is_owner=True))
+    prompt = app.user_prompt(conv)
+    assert "thesis" not in prompt and "what is the weather" in prompt and "likes tea" in prompt
+    assert len(store.search_messages(conv, "thesis")) >= 2  # still searchable
+
+    cfg.auto_new_hours = 0  # disabled
+    store.db.execute("UPDATE messages SET ts = ts - 7 * 3600")
+    store.db.execute("UPDATE conversations SET cutoff = cutoff - 7 * 3600")
+    store.db.commit()
+    app.handle(msg("me", "Xiao", "and tomorrow?", is_self_chat=True, is_owner=True))
+    assert "what is the weather" in app.user_prompt(conv)
+
+
+def test_sessions_and_show_commands(env, capsys, monkeypatch):
+    from tinyagent import cli
+    cfg, store, app, _ = env
+    monkeypatch.setenv("TINYAGENT_HOME", str(cfg.home))
+    app.handle(msg("me", "Xiao", "hello there", is_self_chat=True, is_owner=True, chat_name="Xiao"))
+    conv = store.chat("me")["conv_id"]
+    store.add_memory(conv, "Xiao", "likes tea")
+    cli.main(["sessions"])
+    out = capsys.readouterr().out
+    assert f"session {conv}: 2 messages, 1 memories" in out and "Xiao <me>" in out
+    cli.main(["show", str(conv)])
+    out = capsys.readouterr().out
+    assert "likes tea" in out and "Xiao: hello there" in out
+
+
 def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)

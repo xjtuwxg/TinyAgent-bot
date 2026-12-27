@@ -156,6 +156,26 @@ class Store:
         )
         return rows[::-1]
 
+    def last_message_ts(self, conv_id: int) -> float | None:
+        row = self._one("SELECT MAX(ts) AS ts FROM messages WHERE conv_id = ?", conv_id)
+        return row["ts"] if row else None
+
+    def messages(self, conv_id: int, limit: int) -> list[sqlite3.Row]:
+        """The last `limit` messages regardless of /new — for inspection, not for the model."""
+        return self._all(
+            "SELECT * FROM messages WHERE conv_id = ? ORDER BY id DESC LIMIT ?", conv_id, limit
+        )[::-1]
+
+    def conversations(self) -> list[sqlite3.Row]:
+        return self._all(
+            "SELECT c.id, c.backend, c.cutoff,"
+            " (SELECT COUNT(*) FROM messages m WHERE m.conv_id = c.id) AS messages,"
+            " (SELECT MAX(ts) FROM messages m WHERE m.conv_id = c.id) AS last_ts,"
+            " (SELECT COUNT(*) FROM memories x WHERE x.conv_id = c.id) AS memories,"
+            " (SELECT COUNT(*) FROM tasks t WHERE t.conv_id = c.id AND t.next_run IS NOT NULL) AS tasks"
+            " FROM conversations c ORDER BY last_ts DESC"
+        )
+
     def search_messages(self, conv_id: int, query: str, limit: int = 20) -> list[sqlite3.Row]:
         return self._all(
             "SELECT * FROM messages WHERE conv_id = ? AND text LIKE ? ORDER BY id DESC LIMIT ?",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import secrets
 import threading
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -113,6 +114,12 @@ class App:
             return
 
         conv_id = chat["conv_id"]
+        last = self.store.last_message_ts(conv_id)
+        idle = self.cfg.auto_new_hours * 3600
+        if idle > 0 and last and time.time() - last > idle:
+            log.info("conversation %s idle for %.1fh — starting a fresh context",
+                     conv_id, (time.time() - last) / 3600)
+            self.store.set_cutoff(conv_id)
         stored = text
         if msg.images:
             stored = (text + "\n" if text else "") + "\n".join(f"[image: {p}]" for p in msg.images)

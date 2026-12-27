@@ -38,6 +38,9 @@ owners = []
 
 # How many recent messages of a conversation are replayed to the model.
 history_messages = 40
+# After this many hours of silence the next message starts a fresh context
+# (like /new: memories and tasks are kept, old messages stay searchable). 0 = never.
+auto_new_hours = 6
 # Seconds before a backend call is abandoned.
 timeout = 300
 
@@ -108,6 +111,7 @@ class Config:
     reply_prefix: str = "🤖 "
     owners: list[str] = field(default_factory=list)
     history_messages: int = 40
+    auto_new_hours: float = 6
     timeout: int = 300
     claude: CliConfig = field(default_factory=lambda: CliConfig(bin="claude"))
     codex: CliConfig = field(default_factory=lambda: CliConfig(bin="codex"))
@@ -156,7 +160,7 @@ def load_config(home: Path | None = None) -> Config:
     data = tomllib.loads((home / "config.toml").read_text())
     cfg = Config(home=home, timezone=system_timezone())
     for key in ("timezone", "backend", "fallback", "trigger", "reply_prefix",
-                "history_messages", "timeout"):
+                "history_messages", "auto_new_hours", "timeout"):
         if key in data:
             setattr(cfg, key, data[key])
     cfg.owners = [digits(str(o)) for o in data.get("owners", [])]

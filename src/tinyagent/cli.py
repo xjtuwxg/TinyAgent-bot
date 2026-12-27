@@ -142,6 +142,54 @@ def cmd_tick(args) -> None:
     print(f"ran {Scheduler(app).tick()} task(s)")
 
 
+def cmd_sessions(args) -> None:
+    """List every session: who is in it and how much it holds."""
+    from .schedule import fmt_time
+    cfg = load_config()
+    store = Store(cfg.db_path)
+    chats: dict[int, list[str]] = {}
+    for c in store.all_chats():
+        label = f"{c['name'] or '?'} <{c['chat_id']}>" + ("" if c["enabled"] else " (disabled)")
+        chats.setdefault(c["conv_id"], []).append(label)
+    rows = [r for r in store.conversations() if r["messages"] or r["id"] in chats]
+    if not rows:
+        print("No sessions yet.")
+        return
+    for r in rows:
+        print(f"session {r['id']}: {r['messages']} messages, {r['memories']} memories, "
+              f"{r['tasks']} tasks · last active {fmt_time(r['last_ts'], cfg.tz)}"
+              f" · backend {r['backend'] or cfg.backend}")
+        for label in chats.get(r["id"], ["(no chat attached)"]):
+            print(f"    {label}")
+    print("\n`tinyagent show <session>` prints its memories, tasks and recent messages.")
+
+
+def cmd_show(args) -> None:
+    """Print one session's memories, tasks and recent messages."""
+    from .mcp_server import format_tasks
+    from .schedule import fmt_time
+    cfg = load_config()
+    store = Store(cfg.db_path)
+    conv = store.conversation(args.session)
+    if conv is None:
+        sys.exit(f"No session {args.session}. `tinyagent sessions` lists them.")
+    print(f"== session {args.session} ==")
+    print("\n-- memories --")
+    for m in store.memories(args.session):
+        print(f"#{m['id']} [{m['author']}, {fmt_time(m['ts'], cfg.tz)[:10]}] {m['text']}")
+    print("\n-- scheduled tasks --")
+    print(format_tasks(store, cfg, args.session) or "(none)")
+    print(f"\n-- last {args.messages} messages --")
+    marked = False
+    for r in store.messages(args.session, args.messages):
+        if not marked and conv["cutoff"] and r["ts"] > conv["cutoff"]:
+            print("        ---- context the model currently sees starts here ----")
+            marked = True
+        who = r["sender"] or r["role"]
+        text = r["text"] if args.full else r["text"].replace("\n", " ")[:200]
+        print(f"[{fmt_time(r['ts'], cfg.tz)[5:16]}] {who}: {text}")
+
+
 def cmd_mcp(args) -> None:
     from .mcp_server import serve
     serve(load_config(), args.conv, args.actor)
@@ -186,6 +234,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--backend", choices=["claude", "codex", "echo", "auto"])
     p.set_defaults(fn=cmd_chat)
     sub.add_parser("tick", help="run due scheduled tasks once").set_defaults(fn=cmd_tick)
+    sub.add_parser("sessions", help="list sessions and the chats in them").set_defaults(fn=cmd_sessions)
+    p = sub.add_parser("show", help="show a session's memories, tasks and recent messages")
+    p.add_argument("session", type=int)
+    p.add_argument("-n", "--messages", type=int, default=20, help="how many recent messages")
+    p.add_argument("--full", action="store_true", help="do not shorten long messages")
+    p.set_defaults(fn=cmd_show)
     p = sub.add_parser("service", help="print or install a systemd user unit")
     p.add_argument("--install", action="store_true")
     p.set_defaults(fn=cmd_service)
