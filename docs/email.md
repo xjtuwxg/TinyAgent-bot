@@ -1,60 +1,60 @@
-# Email summaries
+# Email
 
 [中文](email.zh-CN.md)
 
-tinyagent can watch a mailbox and post a short summary of every new email to one chat,
-creating reminders for the deadlines and events it finds. The typical use: school emails
-for two parents, delivered to a family WhatsApp group.
+tinyagent can watch one or more mailboxes and send what matters to your chats. A **rule**
+says which mail it wants, where it goes and how:
 
-## How it is meant to be set up
+| | Example: school | Example: local news |
+| --- | --- | --- |
+| From mailbox | the family's shared box | your own Gmail |
+| Sender / subject contains | `@school.org` | subject `Riverside` |
+| Send to | the family group | your own chat |
+| How | each email, as it arrives | one digest a day, at 07:30 |
+| Written as | what needs doing, with reminders | a news briefing |
 
-Give the agent **its own mailbox** and forward to it. The agent never touches your personal
-inbox, several people can forward to the same place, and the same email forwarded twice is
-posted once.
+Mail that no rule asks for is looked at by its headers only: it is never downloaded in full
+and never shown to a model.
 
-```
-school ──▶ your inbox ──(forwarding filter)──▶ agent's mailbox ──(IMAP, outbound)──▶ tinyagent ──▶ group
-```
+## Setting it up
 
-## Steps (Gmail)
+Everything is on the settings page (`tinyagent web`), in the **Email** card.
 
-1. **Create a Gmail account for the agent.** Turn on 2-Step Verification, then create an
-   *app password* at <https://myaccount.google.com/apppasswords>. It is a 16-letter code shown
-   once, **not the account's login password** — the login password fails with
-   `AUTHENTICATIONFAILED`. If the page is unavailable, 2-Step Verification is usually still off.
-2. **Forward school mail to it.** In each parent's Gmail, in a desktop browser (the phone app
-   has no such settings):
-   - Settings → *Forwarding and POP/IMAP* → *Add a forwarding address*, enter the agent's
-     address. Gmail emails a confirmation to the agent's mailbox; sign in there and confirm.
-   - Leave *Disable forwarding* selected on that page — *Forward a copy of incoming mail*
-     forwards everything.
-   - Click *Show search options* in the search box, put `@yourschool.org` in *From* (join
-     several with `OR`), *Create filter*, tick *Forward it to* and choose the agent's address.
+1. **Add a mailbox.** For Gmail, turn on 2-Step Verification and create an *app password* at
+   <https://myaccount.google.com/apppasswords>. It is a 16-letter code shown once, **not the
+   account's login password** — the login password fails with `AUTHENTICATION FAILED`. Enter
+   the address and the app password, then *Test sign-in*.
+2. **Add a rule.** Pick the mailbox (or any), name the senders or subject words, choose the
+   chat, and choose *each email* or *one digest a day*. The chat has to be switched on first.
+3. **Switch Email on** with the toggle at the top of the card.
 
-   Filters apply to new mail only. You can also forward a single email by hand; the summary
-   then shows you as the sender.
-3. **Configure tinyagent.** Add to `~/.tinyagent/config.toml`, then `chmod 600` the file:
+Only mail arriving after a mailbox is first checked is handled; the existing mail is not
+replayed. Progress is stored, so restarts neither lose nor repeat mail. `tinyagent mail` on the
+machine signs in to every mailbox and shows which rule its newest messages would go to.
 
-   ```toml
-   [mail]
-   enabled = true
-   user = "the-agent@gmail.com"
-   password = "the app password"
-   language = "Chinese"          # optional; default is the email's language
-   senders = []                  # optional, e.g. ["@yourschool.org"]
-   ```
+In a chat, `/mail` shows where mail goes, `/mail here <rule>` points a rule at that chat and
+`/mail off <rule>` stops it.
 
-4. **Check it:** `tinyagent mail` logs in and lists the newest subjects without posting anything.
-5. **Pick the chat.** In the WhatsApp group, send `/enable` once, then `/mail here`.
-6. **Restart:** `systemctl --user restart tinyagent`.
+## Your own mailbox, or a separate one?
 
-Only mail arriving after the first check is posted; the existing mailbox is not replayed.
-To try it, send the agent's mailbox a test email with a date in it: a summary should reach the
-chat within a few minutes. Progress is stored in the database, so restarts neither lose nor
-repeat mail.
-`/mail off` stops posting, `/mail` shows the state.
+- **A separate mailbox you forward to** is the careful choice for anything shared: the agent
+  never touches a personal inbox, several people can forward to the same place, and the same
+  email forwarded twice is posted once. In Gmail: Settings → *Forwarding and POP/IMAP* → *Add a
+  forwarding address*, then a filter (*Show search options* → *From* → *Create filter* →
+  *Forward it to*). Leave *Disable forwarding* selected, or everything is forwarded.
+- **Your own mailbox directly** is simpler when the mail is only for you. Give its rules
+  senders or subject words: a rule with an empty filter takes *every* email in that mailbox.
+
+## How rules are matched
+
+The first rule in the list that matches takes the email. A rule matches when the email is in
+its mailbox (or the rule says any mailbox), its sender contains one of the rule's sender
+texts (if any are given) and its subject contains one of the rule's subject words (if any).
+Matching ignores upper and lower case.
 
 ## What is posted
+
+Each email:
 
 ```
 📧 3rd Grade Field Trip - Permission Slip Due
@@ -67,16 +67,28 @@ Signed slip and $12 due Tue Dec 29. Sack lunch, red class T-shirt.
 ⏰ Reminder set for 2026-12-28 18:00: slip and $12 due tomorrow
 ```
 
-Reminders are ordinary scheduled tasks: `/tasks` lists them, `/cancel <id>` removes one.
-Set `reminders = false` to get summaries only.
+A daily digest groups what belongs together and merges emails that report the same thing:
+
+```
+📰 Riverside — 5 emails
+
+*Library* The board approved the $2.1M renovation 5–1; the youth area closes for ten weeks from March.
+*Parking* The overnight snow ban applies at 2 inches or more; cars may be ticketed $50.
+…
+```
+
+A digest goes out once a day at its time, if anything arrived. *Send digest now* on the rule
+posts whatever is waiting. Reminders are created only by *each email* rules written as
+*what needs doing*; `/tasks` lists them and `/cancel <id>` removes one.
 
 ## Safety
 
 Anyone can send mail to a mailbox, so email is treated as untrusted:
 
-- the model reading an email has no tools, no web access and no network;
+- the model reading email has no tools, no web access and no network;
 - it only proposes reminders — tinyagent validates and creates them;
 - only the summary is added to the conversation, never the raw email.
 
 A summary can still be wrong, and a reminder can be missed or misdated. For anything that
-matters, read the original.
+matters, read the original. Mailbox passwords are kept in `mail.json` in the data directory,
+readable only by you.

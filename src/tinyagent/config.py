@@ -52,22 +52,13 @@ model = ""
 allowed_tools = "WebSearch,WebFetch,Read"
 extra_args = []
 
-# Read a mailbox and post a summary of each new email to one chat.
-# Give the agent its own mailbox and forward to it; see docs/email.md.
+# Email: mailboxes and routing rules are set up on the settings page and kept
+# in mail.json; see docs/email.md.
 [mail]
 enabled = false
-host = "imap.gmail.com"
-user = ""
-# An app password, not your account password. Or set TINYAGENT_MAIL_PASSWORD.
-password = ""
-folder = "INBOX"
-# Seconds between checks.
+# Seconds between checks of each mailbox.
 interval = 120
-# Only handle mail whose From contains one of these (e.g. "@school.org"). Empty = all.
-senders = []
-# Create reminders for deadlines and events found in the mail.
-reminders = true
-# Language of the summaries, e.g. "Chinese". Empty = same as the email.
+# Default language of summaries, e.g. "Chinese". Empty = same as the email.
 language = ""
 
 # The settings page. Open it with the address `tinyagent web` prints.

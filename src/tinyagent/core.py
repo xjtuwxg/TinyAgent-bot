@@ -48,7 +48,7 @@ Owner only:
 /disable — stop working in this chat
 /allow <chat id> — accept a person who sent /start
 /chats — list known chats
-/mail here — post email summaries in this chat · /mail off"""
+/mail — where email goes · /mail here [rule] · /mail off [rule]"""
 
 SYSTEM = """You are tinyagent, a personal assistant that people talk to through {channel}.
 
@@ -102,6 +102,10 @@ class App:
         chunks = split_text(text, 3500)
         for i, chunk in enumerate(chunks):
             self._send(chat_id, (prefix if i == 0 else "") + chunk)
+
+    def online(self, chat_id: str) -> bool:
+        """Can a message be delivered to this chat right now?"""
+        return self._connected(chat_id)
 
     def reachable(self, conv_id: int) -> list[str]:
         """Enabled chats of a conversation whose channel is online right now."""
@@ -165,6 +169,17 @@ class App:
             self.send(msg.chat_id, f"(Back in the main chat after a break. "
                                    f"/topic {left_topic} picks that topic up again.)")
         self.respond(conv_id, msg.chat_id, msg.sender, msg.channel, msg.images)
+
+    def _mail_status(self, book) -> str:
+        if not book.rules:
+            return "Email: no rules yet."
+        lines = [f"Email is {'on' if self.cfg.mail.enabled else 'switched off'}."]
+        for rule in book.rules:
+            target = self.store.chat(rule["chat"]) if rule["chat"] else None
+            where = (target["name"] or rule["chat"]) if target else "nowhere yet"
+            how = f"daily digest at {rule['time']}" if rule["mode"] == "digest" else "each email"
+            lines.append(f"• {rule['name']}: {how} → {where}")
+        return "\n".join(lines)
 
     # --- topics ------------------------------------------------------------
     def leave_topic(self, conv_id: int) -> str:
@@ -383,18 +398,27 @@ class App:
                 self.send(arg, "Hi! You can talk to me now. Send /help for commands.")
                 return True
             if name == "mail":
-                if arg.lower() == "here" and chat is not None and chat["enabled"]:
-                    self.store.kv_set("mail:chat", msg.chat_id)
-                    say("Email summaries will be posted in this chat." if self.cfg.mail.enabled else
-                        "Email summaries will be posted in this chat once [mail] is enabled in config.toml.")
-                elif arg.lower() == "off":
-                    self.store.kv_delete("mail:chat")
-                    say("Email summaries are no longer posted anywhere.")
+                # Rules decide where mail goes; this is the quick way to point them here.
+                from .mail import MailBook
+                book = MailBook(self.cfg, self.store)
+                word, _, which = arg.partition(" ")
+                wanted = [r for r in book.rules if not which or r["name"].lower() == which.strip().lower()]
+                if word.lower() == "here" and chat is not None and chat["enabled"]:
+                    if not wanted:
+                        say("There is no such mail rule. Add mailboxes and rules on the settings page.")
+                    else:
+                        for rule in wanted:
+                            if which or not rule["chat"]:
+                                book.save_rule({"id": rule["id"], "chat": msg.chat_id})
+                        say("Done. " + self._mail_status(book))
+                elif word.lower() == "off":
+                    for rule in wanted:
+                        if rule["chat"] == msg.chat_id or which:
+                            book.save_rule({"id": rule["id"], "chat": ""})
+                    say("Done. " + self._mail_status(book))
                 else:
-                    target = self.store.kv_get("mail:chat")
-                    say(f"Email: {'on' if self.cfg.mail.enabled else 'off in config.toml'} · "
-                        f"posting to {target or 'nowhere yet'}.\n/mail here (in an enabled chat) picks "
-                        "this chat, /mail off stops.")
+                    say(self._mail_status(book) + "\n/mail here [rule] posts a rule's mail in this chat, "
+                        "/mail off [rule] stops it. Mailboxes and rules are set up on the settings page.")
                 return True
             if name == "chats":
                 rows = self.store.all_chats()

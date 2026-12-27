@@ -72,6 +72,16 @@ CREATE TABLE IF NOT EXISTS topics (
     created REAL NOT NULL,
     PRIMARY KEY (conv_id, name)
 );
+CREATE TABLE IF NOT EXISTS mail_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    date TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    attachments TEXT NOT NULL DEFAULT '',
+    ts REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -299,6 +309,26 @@ class Store:
 
     def delete_task(self, conv_id: int, task_id: int) -> bool:
         return self._run("DELETE FROM tasks WHERE conv_id = ? AND id = ?", conv_id, task_id) > 0
+
+    # --- mail waiting to be summarised and posted ---------------------------
+    def queue_mail(self, rule_id: str, sender: str, subject: str, date: str, body: str, attachments: str) -> int:
+        return self._run(
+            "INSERT INTO mail_queue (rule_id, sender, subject, date, body, attachments, ts)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)", rule_id, sender, subject, date, body, attachments, time.time())
+
+    def queued_mail(self, rule_id: str) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM mail_queue WHERE rule_id = ? ORDER BY id", rule_id)
+
+    def queued_counts(self) -> dict[str, int]:
+        return {r["rule_id"]: r["n"] for r in
+                self._all("SELECT rule_id, COUNT(*) AS n FROM mail_queue GROUP BY rule_id")}
+
+    def delete_queued(self, ids: list[int]) -> None:
+        for mail_id in ids:
+            self._run("DELETE FROM mail_queue WHERE id = ?", mail_id)
+
+    def delete_queued_rule(self, rule_id: str) -> None:
+        self._run("DELETE FROM mail_queue WHERE rule_id = ?", rule_id)
 
     # --- key/value ---------------------------------------------------------
     def kv_set(self, key: str, value: str) -> None:

@@ -44,7 +44,7 @@
   .steps span { color: var(--muted); font-size: 14px; }
   label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
   .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin: 3px 0 0; }
-  input[type=text], input[type=password], input[type=number], input[type=tel], select {
+  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], select {
     width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
     background: var(--field); color: var(--ink); font: inherit; }
   input:focus, select:focus, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
@@ -231,26 +231,17 @@
     </div>
   </section>
 
-  <section class="card">
-    <h2 data-t="mail_title"></h2>
+  <section class="card" id="c-mail">
+    <div class="head"><h2 data-t="mail_title"></h2>
+      <label class="switch"><input type="checkbox" id="mail-on"><span data-t="ch_on"></span></label></div>
     <p class="lead" data-t="mail_lead"></p>
-    <label class="check"><input type="checkbox" id="mail-on"><span data-t="mail_on"></span></label>
-    <div class="two">
-      <div><label for="mail-user" data-t="mail_user"></label><input type="text" id="mail-user" autocomplete="off" placeholder="agent@gmail.com"></div>
-      <div><label for="mail-pass" data-t="mail_pass"></label><input type="password" id="mail-pass" autocomplete="new-password">
-        <p class="hint" data-t="mail_pass_hint"></p></div>
-      <div><label for="mail-target" data-t="mail_target"></label><select id="mail-target"></select></div>
-      <div><label for="mail-lang" data-t="mail_lang"></label><input type="text" id="mail-lang" placeholder="Chinese"></div>
-    </div>
-    <label for="mail-senders" data-t="mail_senders"></label>
-    <input type="text" id="mail-senders" placeholder="@school.org, teacher@example.com">
-    <label class="check"><input type="checkbox" id="mail-remind"><span data-t="mail_remind"></span></label>
-    <div class="row">
-      <button class="primary" type="button" id="mail-save" data-t="save"></button>
-      <button type="button" id="mail-test" data-t="mail_test"></button>
-      <span class="msg" id="mail-msg"></span>
-    </div>
-    <p class="hint" id="mail-status"></p>
+    <div class="sub-h" data-t="mail_boxes"></div>
+    <div id="mail-accounts"></div>
+    <div class="row" style="margin-top:8px"><button type="button" id="mail-add-account" data-t="mail_add_box"></button></div>
+    <div class="sub-h" style="margin-top:20px" data-t="mail_rules"></div>
+    <p class="hint" style="margin:0 0 8px" data-t="mail_rules_hint"></p>
+    <div id="mail-rules"></div>
+    <div class="row" style="margin-top:8px"><button type="button" id="mail-add-rule" data-t="mail_add_rule"></button></div>
   </section>
 
   <section class="card">
@@ -334,11 +325,17 @@ const T = {
     perm_note: "The levels in between apply to Codex. With Claude, writing files and running commands need full access.",
     full_confirm: "Full access lets anyone who can message the agent run any command on this computer. Switch it on?",
     save: "Save", saved: "Saved.", model_test: "Test the model", testing: "Asking… this can take a minute.",
-    mail_title: "Email summaries", mail_lead: "Give the agent its own mailbox and forward to it. Each new email is summarised into one chat, with reminders for the dates in it.",
-    mail_on: "Watch the mailbox", mail_user: "Mailbox address", mail_pass: "App password", mail_pass_hint: "A 16-letter app password from Google, not the account password.", mail_pass_saved: "saved — leave empty to keep",
-    mail_target: "Post summaries in", mail_none: "— choose a chat —", mail_lang: "Language of summaries", mail_senders: "Only from these senders (optional, comma separated)",
-    mail_remind: "Create reminders for deadlines and events", mail_test: "Test sign-in",
-    mail_last: "Last check: {0}.", mail_err: "Last check failed: {0}",
+    mail_title: "Email", mail_lead: "Watch one or more mailboxes and send what matters to your chats: each email summarised on its own, or a day's worth as one digest. Mail that no rule asks for is never read.",
+    mail_boxes: "Mailboxes", mail_add_box: "Add a mailbox", mail_rules: "Rules", mail_add_rule: "Add a rule",
+    mail_rules_hint: "The first rule that matches an email takes it. An empty filter matches everything, so on a personal mailbox always name senders or subject words.",
+    mail_name: "Name", mail_user: "Mailbox address", mail_pass: "App password", mail_pass_hint: "For Gmail: a 16-letter app password, not the account password.", mail_pass_saved: "saved — leave empty to keep",
+    mail_host: "IMAP server", mail_folder: "Folder", mail_test: "Test sign-in", mail_new_box: "New mailbox", mail_ok: "checked {0}", mail_never: "not checked yet",
+    mail_del_box: "Remove this mailbox and its rules?", mail_del_rule: "Remove this rule?",
+    rule_new: "New rule", rule_box: "From mailbox", rule_any: "Any mailbox", rule_senders: "Sender contains (comma separated)", rule_subjects: "Subject contains (comma separated)",
+    rule_chat: "Send to", mail_none: "— choose a chat —", rule_mode: "How", rule_each: "Each email, as it arrives", rule_digest: "One digest a day",
+    rule_time: "Digest time", rule_style: "Written as", rule_action: "What needs doing (school, bills, appointments)", rule_news: "A news briefing",
+    rule_remind: "Create reminders for deadlines and events", rule_lang: "Language", rule_lang_ph: "same as the email",
+    rule_now: "Send digest now", rule_sum_each: "each email", rule_sum_digest: "daily at {0}", rule_nowhere: "no chat yet", rule_waiting: "{0} waiting",
     gen_title: "General", trigger: "Word that calls the agent in groups", trigger_hint: "In chats set to “when mentioned”.",
     prefix: "Start of every reply", prefix_hint: "Tells its messages apart from yours.", tz: "Time zone", idle: "Start fresh after hours of silence", idle_hint: "0 = never.",
     data_title: "What it knows", data_lead: "Sessions with their memories, reminders and recent messages.",
@@ -392,11 +389,17 @@ const T = {
     perm_note: "中间两档只对 Codex 生效。使用 Claude 时，写文件和运行命令需要“完全访问”。",
     full_confirm: "“完全访问”意味着任何能给它发消息的人都能在这台电脑上运行任何命令。确定要打开吗？",
     save: "保存", saved: "已保存。", model_test: "测试模型", testing: "正在提问……可能需要一分钟。",
-    mail_title: "邮件摘要", mail_lead: "给它一个专用邮箱，把邮件转发过去。每封新邮件会被总结后发到一个聊天里，并为其中的日期建提醒。",
-    mail_on: "监控邮箱", mail_user: "邮箱地址", mail_pass: "应用专用密码", mail_pass_hint: "Google 生成的 16 位应用专用密码，不是账号的登录密码。", mail_pass_saved: "已保存 — 留空则不修改",
-    mail_target: "摘要发到", mail_none: "— 选择一个聊天 —", mail_lang: "摘要使用的语言", mail_senders: "只处理这些发件人（可选，逗号分隔）",
-    mail_remind: "为截止日期和活动自动建提醒", mail_test: "测试登录",
-    mail_last: "上次检查：{0}。", mail_err: "上次检查失败：{0}",
+    mail_title: "邮件", mail_lead: "监控一个或多个邮箱，把重要的邮件送到你的聊天里：可以每封单独总结，也可以把一天的邮件汇总成一条。没有规则要的邮件不会被读取。",
+    mail_boxes: "邮箱", mail_add_box: "添加邮箱", mail_rules: "规则", mail_add_rule: "添加规则",
+    mail_rules_hint: "一封邮件由第一条匹配的规则处理。筛选条件留空表示全部匹配，所以对私人邮箱一定要填发件人或标题关键词。",
+    mail_name: "名称", mail_user: "邮箱地址", mail_pass: "应用专用密码", mail_pass_hint: "Gmail 请填 16 位的应用专用密码，不是账号登录密码。", mail_pass_saved: "已保存 — 留空则不修改",
+    mail_host: "IMAP 服务器", mail_folder: "文件夹", mail_test: "测试登录", mail_new_box: "新邮箱", mail_ok: "上次检查 {0}", mail_never: "尚未检查",
+    mail_del_box: "移除这个邮箱及其规则？", mail_del_rule: "移除这条规则？",
+    rule_new: "新规则", rule_box: "来自邮箱", rule_any: "任意邮箱", rule_senders: "发件人包含（逗号分隔）", rule_subjects: "标题包含（逗号分隔）",
+    rule_chat: "发送到", mail_none: "— 选择一个聊天 —", rule_mode: "方式", rule_each: "每封邮件，收到就发", rule_digest: "每天汇总一次",
+    rule_time: "汇总时间", rule_style: "写成", rule_action: "需要做什么（学校、账单、预约）", rule_news: "新闻简报",
+    rule_remind: "为截止日期和活动自动建提醒", rule_lang: "语言", rule_lang_ph: "与邮件相同",
+    rule_now: "立即发送汇总", rule_sum_each: "逐封", rule_sum_digest: "每天 {0}", rule_nowhere: "尚未选择聊天", rule_waiting: "{0} 封待发",
     gen_title: "通用", trigger: "在群里呼叫它的词", trigger_hint: "用于设为“被提到时”的聊天。",
     prefix: "每条回复的开头", prefix_hint: "用来区分它的消息和你的消息。", tz: "时区", idle: "沉默多少小时后开启新上下文", idle_hint: "0 表示从不。",
     data_title: "它知道什么", data_lead: "各个会话的记忆、提醒和最近的消息。",
@@ -471,13 +474,10 @@ function fillForms(s) {
   }
   sel.value = ["auto", "claude", "codex"].includes(st.backend) ? st.backend : "auto";
   drawPerms(currentLevel(st));
-  $("mail-on").checked = st["mail.enabled"]; $("mail-user").value = st["mail.user"];
-  $("mail-pass").value = ""; $("mail-pass").placeholder = s.saved["mail.password"] ? t("mail_pass_saved") : "";
+  $("mail-on").checked = st["mail.enabled"];
   $("tg-token").value = ""; $("tg-token").placeholder = s.saved["telegram.token"] ? t("tg_token_saved") : "123456789:AA…";
   $("wa-on").checked = st["whatsapp.enabled"]; $("tg-on").checked = st["telegram.enabled"];
   $("wx-on").checked = st["wechat.enabled"];
-  $("mail-lang").value = st["mail.language"]; $("mail-senders").value = st["mail.senders"].join(", ");
-  $("mail-remind").checked = st["mail.reminders"];
   $("trigger").value = st.trigger; $("prefix").value = st.reply_prefix; $("tz").value = st.timezone;
   $("idle").value = st.auto_new_hours;
 }
@@ -585,17 +585,10 @@ function drawChats(s) {
   const more = $("chats-more");
   more.classList.toggle("hide", hidden === 0 && !showAllChats);
   more.textContent = showAllChats ? t("less") : t("more", hidden);
-
-  const target = $("mail-target"), keep = document.activeElement === target ? target.value : s.mail.target;
-  target.replaceChildren();
-  const none = el("option", "", t("mail_none")); none.value = ""; target.append(none);
-  for (const c of all.filter(c => c.mode !== "off")) { const o = el("option", "", c.name); o.value = c.chat_id; target.append(o); }
-  target.value = keep;
 }
 
 function drawMeta(s) {
   $("model-lead").textContent = s.backends.installed.length ? t("model_lead_ok", s.backends.installed.join(", ")) : t("model_lead_no");
-  $("mail-status").textContent = s.mail.last_error ? t("mail_err", s.mail.last_error) : s.mail.last_check ? t("mail_last", s.mail.last_check) : "";
   $("foot").textContent = t("foot", s.version);
 }
 
@@ -613,6 +606,102 @@ function drawInstances(s) {
     }
     box.append(row);
   }
+}
+
+function field(label, input, hint) {
+  const wrap = el("div"); const l = el("label", "", label); wrap.append(l, input);
+  if (hint) wrap.append(el("p", "hint", hint));
+  return wrap;
+}
+function inputOf(type, value, placeholder) {
+  const i = el("input"); i.type = type; i.value = value ?? ""; if (placeholder) i.placeholder = placeholder; i.autocomplete = "off"; return i;
+}
+function selectOf(options, value) {
+  const sel = el("select");
+  for (const [v, text] of options) { const o = el("option", "", text); o.value = v; sel.append(o); }
+  sel.value = value ?? ""; return sel;
+}
+function editorShell(title, meta, open) {
+  const d = el("details"); d.open = !!open;
+  const sum = el("summary", "", title + " "); sum.append(el("small", "", meta));
+  const body = el("div"); d.append(sum, body);
+  return [d, body];
+}
+function editorButtons(body, actions) {
+  const row = el("div", "row"); const msg = el("span", "msg");
+  for (const [label, cls, fn] of actions) {
+    const b = el("button", cls, label); b.type = "button";
+    b.addEventListener("click", async () => {
+      b.disabled = true; msg.textContent = "";
+      try { const text = await fn(); msg.textContent = text || t("saved"); msg.className = "msg ok"; mailSig = ""; }
+      catch (e) { msg.textContent = t("err", e.message); msg.className = "msg bad"; }
+      b.disabled = false; refresh();
+    });
+    row.append(b);
+  }
+  row.append(msg); body.append(row);
+}
+function accountEditor(a, isNew) {
+  const meta = isNew ? "" : (a.error ? a.error : a.checked ? t("mail_ok", a.checked) : t("mail_never"));
+  const [d, body] = editorShell(isNew ? t("mail_new_box") : a.name || a.user, meta, isNew);
+  if (a.error) d.querySelector("small").className = "msg bad";
+  const name = inputOf("text", a.name), user = inputOf("text", a.user, "name@gmail.com");
+  const pass = inputOf("password", "", a.has_password ? t("mail_pass_saved") : ""); pass.autocomplete = "new-password";
+  const host = inputOf("text", a.host), folder = inputOf("text", a.folder);
+  const grid = el("div", "two");
+  grid.append(field(t("mail_user"), user), field(t("mail_pass"), pass, t("mail_pass_hint")), field(t("mail_name"), name),
+              field(t("mail_host"), host), field(t("mail_folder"), folder));
+  body.append(grid);
+  const data = () => ({id: a.id, name: name.value, user: user.value, password: pass.value, host: host.value, folder: folder.value});
+  const save = async () => { const r = await api("/api/mail-account-save", data()); a.id = r.account.id; pass.value = ""; };
+  const actions = [[t("save"), "primary", save], [t("mail_test"), "", async () => { await save(); return (await api("/api/mail-account-test", {id: a.id})).message; }]];
+  if (!isNew) actions.push([t("del"), "danger", async () => { if (!confirm(t("mail_del_box"))) return "\u200b"; await api("/api/mail-account-delete", {id: a.id}); }]);
+  editorButtons(body, actions);
+  return d;
+}
+function ruleEditor(r, isNew) {
+  const chats = state.chats.filter(c => c.mode !== "off");
+  const where = chats.find(c => c.chat_id === r.chat);
+  const meta = isNew ? "" : (r.mode === "digest" ? t("rule_sum_digest", r.time) : t("rule_sum_each")) + " → " + (where ? where.name : t("rule_nowhere")) + (r.queued ? " · " + t("rule_waiting", r.queued) : "");
+  const [d, body] = editorShell(isNew ? t("rule_new") : r.name, meta, isNew);
+  const name = inputOf("text", r.name, "Riverside");
+  const box = selectOf([["", t("rule_any")]].concat(state.mail.accounts.map(a => [a.id, a.name || a.user])), r.account);
+  const senders = inputOf("text", (r.senders || []).join(", "), "@school.org, news@example.com");
+  const subjects = inputOf("text", (r.subjects || []).join(", "), "Riverside");
+  const chat = selectOf([["", t("mail_none")]].concat(chats.map(c => [c.chat_id, c.name + " · " + c.channel])), r.chat);
+  const mode = selectOf([["each", t("rule_each")], ["digest", t("rule_digest")]], r.mode);
+  const time = inputOf("time", r.time || "07:00");
+  const style = selectOf([["action", t("rule_action")], ["news", t("rule_news")]], r.style);
+  const lang = inputOf("text", r.language, t("rule_lang_ph"));
+  const remind = el("input"); remind.type = "checkbox"; remind.checked = r.reminders !== false;
+  const remindRow = el("label", "check"); remindRow.append(remind, el("span", "", t("rule_remind")));
+  const timeField = field(t("rule_time"), time);
+  const sync = () => { timeField.classList.toggle("hide", mode.value !== "digest"); remindRow.classList.toggle("hide", style.value !== "action" || mode.value !== "each"); };
+  mode.addEventListener("change", sync); style.addEventListener("change", sync);
+  const grid = el("div", "two");
+  grid.append(field(t("mail_name"), name), field(t("rule_box"), box), field(t("rule_senders"), senders), field(t("rule_subjects"), subjects),
+              field(t("rule_chat"), chat), field(t("rule_mode"), mode), field(t("rule_style"), style), timeField, field(t("rule_lang"), lang));
+  body.append(grid, remindRow); sync();
+  const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
+  const data = () => ({id: r.id, name: name.value, account: box.value, senders: list(senders.value), subjects: list(subjects.value), chat: chat.value,
+                       mode: mode.value, time: time.value || "07:00", style: style.value, reminders: remind.checked, language: lang.value});
+  const save = async () => { const out = await api("/api/mail-rule-save", data()); r.id = out.rule.id; };
+  const actions = [[t("save"), "primary", save]];
+  if (!isNew && r.mode === "digest") actions.push([t("rule_now"), "", async () => (await api("/api/mail-digest-now", {id: r.id})).message]);
+  if (!isNew) actions.push([t("del"), "danger", async () => { if (!confirm(t("mail_del_rule"))) return "\u200b"; await api("/api/mail-rule-delete", {id: r.id}); }]);
+  editorButtons(body, actions);
+  return d;
+}
+let mailSig = "";
+function drawMail(s) {
+  // Redraw only when something really changed, so an editor that is open is not reset under the user's hands.
+  const sig = lang + JSON.stringify([s.mail.accounts.map(a => [a.id, a.name, a.user, a.host, a.folder, a.has_password, a.error]),
+                                     s.mail.rules.map(r => ({...r, queued: 0})), s.chats.filter(c => c.mode !== "off").map(c => c.chat_id)]);
+  if (sig === mailSig) return;
+  if (mailSig && document.querySelector("#c-mail details[open]")) return;   // someone is editing; wait
+  mailSig = sig;
+  $("mail-accounts").replaceChildren(...s.mail.accounts.map(a => accountEditor(a, false)));
+  $("mail-rules").replaceChildren(...s.mail.rules.map(r => ruleEditor(r, false)));
 }
 
 const openSessions = new Set();
@@ -651,10 +740,10 @@ async function loadSession(id, body) {
 async function refresh() {
   try { state = await api("/api/state"); } catch (e) { return; }
   if (!formsLoaded) { fillForms(state); formsLoaded = true; }
-  drawSteps(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state); drawChats(state); drawMeta(state); drawSessions(state);
+  drawSteps(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state); drawChats(state); drawMail(state); drawMeta(state); drawSessions(state);
 }
 
-$("lang").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; refresh(); });
+$("lang").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; mailSig = ""; refresh(); });
 $("chats-more").addEventListener("click", () => { showAllChats = !showAllChats; if (state) drawChats(state); });
 $("wa-unlink").addEventListener("click", async () => { if (!confirm(t("unlink_confirm"))) return; try { await api("/api/unlink", {}); } catch (e) { alert(t("err", e.message)); } refresh(); });
 $("wa-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"whatsapp.enabled": e.target.checked}}); } catch (err) { alert(t("err", err.message)); } refresh(); });
@@ -680,12 +769,9 @@ $("model-save").addEventListener("click", e => {
   run(e.target, "model-msg", async () => { await api("/api/settings", {changes: {backend: $("backend").value, ...LEVELS[level]}}); });
 });
 $("model-test").addEventListener("click", e => { say("model-msg", t("testing"), true); run(e.target, "model-msg", async () => (await api("/api/model-test", {})).message); });
-const mailChanges = () => ({"mail.enabled": $("mail-on").checked, "mail.user": $("mail-user").value, "mail.password": $("mail-pass").value,
-  "mail.language": $("mail-lang").value, "mail.reminders": $("mail-remind").checked,
-  "mail.senders": $("mail-senders").value.split(",").map(x => x.trim()).filter(Boolean)});
-const saveMail = async () => { await api("/api/settings", {changes: mailChanges()}); await api("/api/mail-target", {chat_id: $("mail-target").value}); $("mail-pass").value = ""; };
-$("mail-save").addEventListener("click", e => run(e.target, "mail-msg", async () => { await saveMail(); formsLoaded = false; }));
-$("mail-test").addEventListener("click", e => run(e.target, "mail-msg", async () => { await saveMail(); formsLoaded = false; return (await api("/api/mail-test", {})).message; }));
+$("mail-on").addEventListener("change", e => post("/api/settings", {changes: {"mail.enabled": e.target.checked}}));
+$("mail-add-account").addEventListener("click", () => { $("mail-accounts").append(accountEditor({host: "imap.gmail.com", folder: "INBOX"}, true)); });
+$("mail-add-rule").addEventListener("click", () => { $("mail-rules").append(ruleEditor({mode: "each", style: "action", time: "07:00", reminders: true, senders: [], subjects: []}, true)); });
 $("gen-save").addEventListener("click", e => run(e.target, "gen-msg", async () => {
   await api("/api/settings", {changes: {trigger: $("trigger").value, reply_prefix: $("prefix").value, timezone: $("tz").value, auto_new_hours: Number($("idle").value || 0)}});
   formsLoaded = false;

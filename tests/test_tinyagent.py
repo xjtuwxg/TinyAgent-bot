@@ -356,64 +356,215 @@ def test_mail_is_parsed(env):
     assert mail.attachments == ["slip.pdf"]
 
 
-def test_mail_summary_reminders_and_dedup(env, monkeypatch):
-    from datetime import datetime, timedelta
-    from tinyagent import backends
-    from tinyagent.mail import MailWatcher, parse
-    cfg, store, app, sent = env
-    app.handle(msg("grp", "Xiao", "/enable", is_group=True, is_owner=True, from_me=True))
-    app.handle(msg("grp", "Xiao", "/mail here", is_group=True, is_owner=True, from_me=True))
-    conv = store.chat("grp")["conv_id"]
-    sent.clear()
+NEWS_MAIL = b"""From: Riverside Landmark <news@rblandmark.example.com>
+Subject: Riverside board approves library budget
+Date: Sat, 26 Dec 2026 10:00:00 -0600
+Message-ID: <news-%d@rblandmark.example.com>
+Content-Type: text/plain; charset=utf-8
 
-    soon = (datetime.now(cfg.tz) + timedelta(days=2)).strftime("%Y-%m-%dT18:00")
-    seen = {}
+The village board voted 5-1 on Monday to approve the library budget.
+"""
+
+
+def mail_setup(env, monkeypatch, reply=None):
+    """A watcher with one mailbox and two rules: school mail one by one, news as a digest."""
+    from tinyagent import backends
+    from tinyagent.mail import MailWatcher
+    cfg, store, app, sent = env
+    cfg.mail.enabled = True
+    app.handle(msg("grp", "Xiao", "/enable", is_group=True, is_owner=True, from_me=True))
+    app.handle(me("hi"))
+    sent.clear()
+    asked = []
 
     def fake(cfg_, req, preferred=""):
-        seen["req"] = req
-        return json.dumps({"summary": "Grade 3 museum trip. Slip and $12 due Friday.", "reminders": [
-            {"at": soon, "text": "Slip and $12 due tomorrow"},
-            {"at": "2001-01-01T18:00", "text": "in the past"},
-            {"at": "not a date", "text": "garbage"},
-            {"text": "no time"},
-        ]}), "echo"
+        asked.append(req)
+        return (reply(req) if reply else "A briefing."), "echo"
 
     monkeypatch.setattr(backends, "complete", fake)
     watcher = MailWatcher(app)
-    assert watcher.handle(parse(RAW_MAIL)) == 1
-    assert seen["req"].tools is False                    # the email reader gets no tools
-    assert "Ignore" not in seen["req"].system and "untrusted" in seen["req"].system
+    account = watcher.book.save_account({"name": "Family box", "user": "box@example.com", "password": "app-pass"})
+    school = watcher.book.save_rule({"name": "School", "account": account["id"], "senders": "lincoln.example.org",
+                                     "chat": "grp", "mode": "each", "style": "action"})
+    news = watcher.book.save_rule({"name": "Riverside", "subjects": ["riverside"], "chat": "me",
+                                   "mode": "digest", "time": "00:00", "style": "news", "language": "Chinese"})
+    return watcher, account, school, news, asked
+
+
+def test_mail_rules_route_by_mailbox_sender_and_subject(env, monkeypatch):
+    from tinyagent.mail import MailBook, parse
+    watcher, account, school, news, _ = mail_setup(env, monkeypatch)
+    book, other = watcher.book, {"id": "zzz"}
+    assert book.match(account, parse(RAW_MAIL))["name"] == "School"
+    assert book.match(other, parse(RAW_MAIL)) is None                 # School only watches its own mailbox
+    assert book.match(other, parse(NEWS_MAIL % 1))["name"] == "Riverside"   # any mailbox, by subject
+    assert book.match(account, parse(b"From: shop@example.com\nSubject: Sale!\n\nbuy")) is None
+    reloaded = MailBook(env[0], env[1])                               # kept in mail.json, passwords private
+    assert [r["name"] for r in reloaded.rules] == ["School", "Riverside"]
+    assert (env[0].home / "mail.json").stat().st_mode & 0o077 == 0
+    assert "app-pass" not in json.dumps(reloaded.public()) and reloaded.public()["accounts"][0]["has_password"]
+    book.save_account({"id": account["id"], "password": ""})          # blank keeps the password
+    assert book.account(account["id"])["password"] == "app-pass"
+    for bad in ({"mode": "weekly"}, {"style": "poem"}, {"time": "7am"}, {"account": "nope"}):
+        with pytest.raises(ValueError):
+            book.save_rule({"name": "x", **bad})
+    book.delete_account(account["id"])
+    assert [r["name"] for r in book.rules] == ["Riverside"]           # its rules go with it
+
+
+def test_mail_each_email_with_reminders(env, monkeypatch):
+    from datetime import datetime, timedelta
+    from tinyagent.mail import parse
+    cfg, store, app, sent = env
+    soon = (datetime.now(cfg.tz) + timedelta(days=2)).strftime("%Y-%m-%dT18:00")
+    reply = lambda req: json.dumps({"summary": "Grade 3 museum trip. Slip and $12 due Friday.", "reminders": [
+        {"at": soon, "text": "Slip and $12 due tomorrow"}, {"at": "2001-01-01T18:00", "text": "in the past"},
+        {"at": "not a date", "text": "garbage"}, {"text": "no time"}]})
+    watcher, account, school, news, asked = mail_setup(env, monkeypatch, reply)
+    assert watcher.enqueue(school, parse(RAW_MAIL)) == 1
+    assert watcher.enqueue(school, parse(RAW_MAIL)) == 0              # the other parent forwards it too
+    assert watcher.deliver() == 1
+    assert asked[0].tools is False and "untrusted" in asked[0].system  # the email reader gets no tools
     chat, text = sent[-1]
     assert chat == "grp" and "📧 *Field trip permission slip*" in text
     assert "museum trip" in text and "📎 slip.pdf" in text and text.count("⏰") == 1
+    conv = store.chat("grp")["conv_id"]
     tasks = store.tasks(conv)
     assert len(tasks) == 1 and tasks[0]["mode"] == "message" and "due tomorrow" in tasks[0]["prompt"]
     transcript = app.user_prompt(conv)
-    assert "museum trip" in transcript and "Dear families" not in transcript  # summary only
-
-    assert watcher.handle(parse(RAW_MAIL)) == 0          # the other parent forwards it too
-    assert len(sent) == 1
-
-    cfg.mail.senders = ["@other-school.org"]
-    other = parse(RAW_MAIL.replace(b"trip-123", b"trip-456"))
-    assert watcher.handle(other) == 0                    # not from an allowed sender
+    assert "museum trip" in transcript and "Dear families" not in transcript   # summary only
+    assert store.queued_mail(school["id"]) == [] and watcher.deliver() == 0
 
 
-def test_mail_reply_parsing_and_backend_failure(env, monkeypatch):
+def test_mail_daily_digest(env, monkeypatch):
+    from tinyagent.mail import parse
+    cfg, store, app, sent = env
+    watcher, account, school, news, asked = mail_setup(env, monkeypatch, lambda req: "*Library* budget passed 5-1.")
+    for i in (1, 2, 3):
+        watcher.enqueue(news, parse(NEWS_MAIL % i))
+    assert watcher.state()["rules"][1]["queued"] == 3
+    assert watcher.deliver() == 1                                     # one post for the lot
+    assert len(sent) == 1 and sent[0][0] == "me"
+    assert sent[0][1].startswith("📰 *Riverside* — 3 emails") and "budget passed" in sent[0][1]
+    assert asked[0].tools is False and "Chinese" in asked[0].system and asked[0].prompt.count("### Email") == 3
+    assert store.tasks(store.chat("me")["conv_id"]) == []             # news makes no reminders
+
+    watcher.enqueue(news, parse(NEWS_MAIL % 4))
+    assert watcher.deliver() == 0 and len(sent) == 1                  # already sent today: waits for tomorrow
+    assert watcher.deliver(force_rule=news["id"]) == 1 and "1 email\n" in sent[-1][1]
+
+    watcher.book.save_rule({"id": news["id"], "time": "23:59"})
+    store.kv_delete(f"mail:digest:{news['id']}")
+    watcher.enqueue(news, parse(NEWS_MAIL % 5))
+    from datetime import datetime
+    if datetime.now(cfg.tz).strftime("%H:%M") < "23:59":
+        assert watcher.deliver() == 0                                 # not time yet
+
+
+def test_mail_waits_for_a_chat_and_survives_failures(env, monkeypatch):
     from tinyagent import backends
-    from tinyagent.mail import MailWatcher, parse, read_reply
+    from tinyagent.mail import parse, read_reply
     assert read_reply('Sure:\n{"summary": "x", "reminders": []}\nbye') == ("x", [])
     assert read_reply("just prose") == ("just prose", [])
     cfg, store, app, sent = env
-    app.handle(me("/mail here"))
-    sent.clear()
+    watcher, account, school, news, _ = mail_setup(env, monkeypatch)
+    watcher.book.save_rule({"id": school["id"], "chat": ""})          # no chat chosen yet: mail is kept
+    watcher.enqueue(watcher.book.rule(school["id"]), parse(RAW_MAIL))
+    assert watcher.deliver() == 0 and len(store.queued_mail(school["id"])) == 1
+    watcher.book.save_rule({"id": school["id"], "chat": "grp"})
 
     def boom(*a, **k):
         raise backends.BackendError("quota")
 
     monkeypatch.setattr(backends, "complete", boom)
-    assert MailWatcher(app).handle(parse(RAW_MAIL)) == 1  # still announced, never dropped
+    assert watcher.deliver() == 1                                     # a single email is still announced
     assert "could not summarise" in sent[-1][1] and "Field trip" in sent[-1][1]
+    watcher.enqueue(news, parse(NEWS_MAIL % 9))
+    with pytest.raises(backends.BackendError):
+        watcher.deliver()                                             # a digest is not: it is kept…
+    assert len(store.queued_mail(news["id"])) == 1                    # …and tried again next round
+
+
+def test_mail_old_settings_become_a_mailbox_and_a_rule(env):
+    from tinyagent.mail import MailBook
+    cfg, store, app, _ = env
+    cfg.mail.user, cfg.mail.password, cfg.mail.language, cfg.mail.senders = "old@example.com", "pw", "Chinese", ["@school.org"]
+    store.kv_set("mail:chat", "grp")
+    book = MailBook(cfg, store)
+    assert book.accounts[0]["user"] == "old@example.com" and book.accounts[0]["password"] == "pw"
+    rule = book.rules[0]
+    assert (rule["chat"], rule["language"], rule["senders"], rule["mode"]) == ("grp", "Chinese", ["@school.org"], "each")
+    assert (cfg.home / "mail.json").exists()
+
+
+def test_web_mail_accounts_and_rules(env, monkeypatch):
+    from tinyagent import web
+    watcher, account, school, news, _ = mail_setup(env, monkeypatch)
+    cfg, store, app, sent = env
+    hub = web.Hub(cfg, store, {}, watcher)
+    state = hub.state()["mail"]
+    assert [a["user"] for a in state["accounts"]] == ["box@example.com"] and "app-pass" not in json.dumps(state)
+    assert [(r["name"], r["mode"], r["queued"]) for r in state["rules"]] == [("School", "each", 0), ("Riverside", "digest", 0)]
+
+    made = hub.act("mail-account-save", {"user": "me@gmail.com", "password": "second-pass"})["account"]
+    assert "password" not in made and len(watcher.book.accounts) == 2
+    with pytest.raises(ValueError):
+        hub.act("mail-rule-save", {"name": "x", "chat": "not-enabled@g.us"})    # only into a chat that is on
+    rule = hub.act("mail-rule-save", {"name": "Bills", "account": made["id"], "senders": ["@utility.com"],
+                                      "chat": "me", "mode": "digest", "time": "08:30"})["rule"]
+    assert rule["id"] and watcher.book.rule(rule["id"])["time"] == "08:30"
+    assert hub.act("mail-digest-now", {"id": rule["id"]})["message"].startswith("Nothing")
+    from tinyagent.mail import parse
+    watcher.enqueue(watcher.book.rule(rule["id"]), parse(NEWS_MAIL % 1))
+    assert hub.act("mail-digest-now", {"id": rule["id"]})["message"] == "Posted."
+    assert sent[-1][0] == "me" and sent[-1][1].startswith("📰 *Bills*")
+    hub.act("mail-rule-delete", {"id": rule["id"]})
+    hub.act("mail-account-delete", {"id": made["id"]})
+    assert len(watcher.book.accounts) == 1 and len(watcher.book.rules) == 2
+
+
+def test_mail_poll_reads_only_wanted_mail(env, monkeypatch):
+    """Mail no rule wants is looked at by its headers only."""
+    import imaplib
+    watcher, account, school, news, _ = mail_setup(env, monkeypatch)
+    mails = {5: RAW_MAIL, 6: b"From: shop@example.com\nSubject: Sale!\nMessage-ID: <s1>\n\nSECRET BODY",
+             7: NEWS_MAIL % 7}
+    fetched = []
+
+    class Box:
+        def __init__(self, *a, **k):
+            pass
+
+        def login(self, user, password):
+            assert (user, password) == ("box@example.com", "app-pass")
+
+        def status(self, folder, what):
+            return "OK", [b'"INBOX" (UIDNEXT %d UIDVALIDITY 1)' % (max(mails) + 1)]
+
+        def select(self, folder, readonly=False):
+            assert readonly
+            return "OK", [b"3"]
+
+        def uid(self, command, *args):
+            if command == "search":
+                return "OK", [b" ".join(str(u).encode() for u in mails)]
+            uid, what = int(args[0]), args[1]
+            fetched.append((uid, "full" if what == "(BODY.PEEK[])" else "head"))
+            raw = mails[uid]
+            return "OK", [(b"x", raw if "HEADER" not in what else raw.split(b"\n\n")[0] + b"\n\n")]
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", Box)
+    store = env[1]
+    assert watcher.poll(account) == 0                                 # first contact: start from now
+    store.kv_set("mail:uid:box@example.com:INBOX:1", "4")
+    assert watcher.poll(account) == 2
+    assert fetched == [(5, "head"), (5, "full"), (6, "head"), (7, "head"), (7, "full")]
+    assert len(store.queued_mail(school["id"])) == 1 and len(store.queued_mail(news["id"])) == 1
+    assert "SECRET BODY" not in json.dumps([dict(r) for r in store.queued_mail(school["id"]) + store.queued_mail(news["id"])])
+    assert watcher.poll(account) == 0                                 # nothing is handled twice
 
 
 def test_toolless_requests_build_restricted_commands(env, monkeypatch):
@@ -553,8 +704,6 @@ def test_web_state_and_settings(ui):
 
     assert call("/api/chat", {"chat_id": "123@g.us", "mode": "trigger", "name": "Family"})[0] == 200
     assert store.chat("123@g.us")["mode"] == "trigger"
-    assert call("/api/mail-target", {"chat_id": "nope@g.us"})[0] == 400
-    assert call("/api/mail-target", {"chat_id": "123@g.us"})[0] == 200
     assert call("/api/chat", {"chat_id": "123@g.us", "mode": "off"})[0] == 200
     assert not store.chat("123@g.us")["enabled"]
 

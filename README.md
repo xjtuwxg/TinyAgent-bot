@@ -23,7 +23,7 @@
 - 🧠 **Memory** — "remember I'm allergic to peanuts" sticks across conversations
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
-- 📧 **Email in** — school emails summarised into your family group, with reminders for the deadlines ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
+- 📧 **Email in** — watch your mailboxes and route mail to chats by rule: school emails one by one with reminders, local news as a daily digest ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
 - 🖥️ **A settings page** — link your messaging apps, pick chats, set permissions and email from your browser, over localhost, SSH or Tailscale
 - 🔒 **No public IP** — every channel connects outbound, so the host can sit behind Tailscale or NAT
 - 🔑 **No API keys** — drives the `claude` and `codex` CLIs with their own subscription login, and falls back from one to the other

@@ -102,7 +102,7 @@ def cmd_run(args) -> None:
     wechat.start()
     scheduler = Scheduler(app)
     scheduler.start()
-    mail = MailWatcher(app, ready=lambda: router.connected(store.kv_get("mail:chat") or ""))
+    mail = MailWatcher(app)
     mail.start()  # idles until email is switched on in the settings
     if cfg.web.enabled:
         web.serve(web.Hub(cfg, store, router.channels, mail))
@@ -232,37 +232,48 @@ def cmd_web(args) -> None:
 
 
 def cmd_mail(args) -> None:
-    """Check the mailbox settings: log in and show the newest subjects. Posts nothing."""
+    """Check the mailboxes: sign in to each and show which rule its newest mail would go to. Posts nothing."""
     from .core import App
     from .mail import MailWatcher, parse
     cfg = load_config()
     store = Store(cfg.db_path)
     watcher = MailWatcher(App(cfg, store, send=lambda chat, text: None))
-    m = cfg.mail
-    print(f"[mail] enabled={m.enabled} · {m.user or '(no user)'} on {m.host} · folder {m.folder}")
-    print(f"posting to: {store.kv_get('mail:chat') or 'nowhere yet — send /mail here in a chat'}")
-    try:
-        box = watcher.connect()
-    except Exception as exc:
-        sys.exit(f"Could not log in: {exc}")
-    try:
-        typ, data = box.select(m.folder, readonly=True)
-        if typ != "OK":
-            sys.exit(f"Could not open folder {m.folder!r}")
-        typ, data = box.uid("search", None, "ALL")
-        uids = (data[0] or b"").split()
-        print(f"Logged in. {len(uids)} message(s) in {m.folder}; newest:")
-        for uid in uids[-3:][::-1]:
-            typ, fetched = box.uid("fetch", uid.decode(), "(BODY.PEEK[])")
-            raw = next((part[1] for part in fetched if isinstance(part, tuple)), None)
-            if raw:
-                mail = parse(raw)
-                mark = "" if watcher.wanted(mail) else "  (would be skipped: not in senders)"
-                print(f"  {mail.date[:25]:25}  {mail.sender[:40]:40}  {mail.subject[:60]}{mark}")
-    finally:
-        box.logout()
-    if not m.enabled:
-        print("Set enabled = true under [mail] and restart the service to start posting.")
+    book = watcher.book
+    print(f"Email is {'on' if cfg.mail.enabled else 'OFF (switch it on in the settings page)'} · "
+          f"{len(book.accounts)} mailbox(es), {len(book.rules)} rule(s)")
+    for rule in book.rules:
+        account = book.account(rule["account"])
+        chat = store.chat(rule["chat"]) if rule["chat"] else None
+        how = f"daily digest at {rule['time']}" if rule["mode"] == "digest" else "each email"
+        print(f"  rule {rule['name']}: {account['user'] if account else 'any mailbox'}"
+              f"{' from ' + ', '.join(rule['senders']) if rule['senders'] else ''}"
+              f"{' subject ' + ', '.join(rule['subjects']) if rule['subjects'] else ''}"
+              f" → {how} → {(chat['name'] or rule['chat']) if chat else 'no chat yet'}")
+    if not book.accounts:
+        print("No mailbox yet. Add one on the settings page (`tinyagent web`).")
+    for account in book.accounts:
+        print(f"\n{account['user']} on {account['host']} · folder {account['folder']}")
+        try:
+            box = watcher.connect(account)
+        except Exception as exc:
+            print(f"  could not sign in: {exc}")
+            continue
+        try:
+            typ, data = box.select(account["folder"], readonly=True)
+            if typ != "OK":
+                print(f"  could not open folder {account['folder']!r}")
+                continue
+            typ, data = box.uid("search", None, "ALL")
+            uids = (data[0] or b"").split()
+            print(f"  signed in; {len(uids)} message(s); newest:")
+            for uid in uids[-5:][::-1]:
+                head = watcher._fetch(box, int(uid), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])")
+                if head:
+                    mail = parse(head)
+                    rule = book.match(account, mail)
+                    print(f"    {mail.sender[:32]:32}  {mail.subject[:48]:48}  → {rule['name'] if rule else '(no rule: ignored)'}")
+        finally:
+            box.logout()
 
 
 def cmd_mcp(args) -> None:

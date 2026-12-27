@@ -112,6 +112,7 @@ class Hub:
         for key in SECRETS:
             settings[key] = ""  # write-only: never sent to the browser
         mail = self.mail
+        mail_state = mail.state() if mail else {"accounts": [], "rules": []}
         return {
             "version": __version__,
             "uptime": int(time.time() - self.started),
@@ -119,9 +120,7 @@ class Hub:
             "channels": {name: channel.state() for name, channel in self.channels.items()},
             "settings": settings,
             "saved": saved,
-            "mail": {"target": self.store.kv_get("mail:chat") or "",
-                     "last_check": fmt_time(mail.last_check, cfg.tz) if mail and mail.last_check else "",
-                     "last_error": mail.last_error if mail else ""},
+            "mail": mail_state,
             "instances": [{k: i[k] for k in ("name", "port", "running", "current")}
                           for i in instances.list_instances(cfg.home)],
             "chats": self.chats(),
@@ -192,25 +191,39 @@ class Hub:
             else:
                 store.enable_chat(chat_id, mode, str(body.get("name", ""))[:80])
             log.info("chat %s set to %s", chat_id, mode)
-        elif action == "mail-target":
-            chat_id = str(body.get("chat_id", ""))
-            if chat_id:
-                chat = store.chat(chat_id)
-                if chat is None or not chat["enabled"]:
-                    raise ValueError("switch that chat on first")
-                store.kv_set("mail:chat", chat_id)
+        elif action.startswith("mail-"):
+            mail = self.mail
+            if mail is None:
+                raise ValueError("email is not running")
+            book = mail.book
+            if action == "mail-account-save":
+                return {"account": {k: v for k, v in book.save_account(body).items() if k != "password"}}
+            if action == "mail-account-delete":
+                book.delete_account(str(body.get("id", "")))
+            elif action == "mail-account-test":
+                account = book.account(str(body.get("id", "")))
+                if account is None:
+                    raise ValueError("save the mailbox first")
+                return {"message": mail.test(account)}
+            elif action == "mail-rule-save":
+                chat_id = str(body.get("chat", ""))
+                if chat_id:
+                    chat = store.chat(chat_id)
+                    if chat is None or not chat["enabled"]:
+                        raise ValueError("switch that chat on first")
+                return {"rule": book.save_rule(body)}
+            elif action == "mail-rule-delete":
+                book.delete_rule(str(body.get("id", "")))
+            elif action == "mail-digest-now":
+                rule = book.rule(str(body.get("id", "")))
+                if rule is None:
+                    raise ValueError("no such rule")
+                if not store.queued_mail(rule["id"]):
+                    return {"message": "Nothing is waiting for this rule yet."}
+                posted = mail.deliver(force_rule=rule["id"])
+                return {"message": "Posted." if posted else "Its chat is not reachable right now."}
             else:
-                store.kv_delete("mail:chat")
-        elif action == "mail-test":
-            from .mail import MailWatcher
-            box = MailWatcher(_Quiet(cfg, store)).connect()
-            try:
-                typ, data = box.select(cfg.mail.folder, readonly=True)
-                if typ != "OK":
-                    raise ValueError(f"cannot open folder {cfg.mail.folder!r}")
-                return {"message": f"Signed in. {int(data[0])} message(s) in {cfg.mail.folder}."}
-            finally:
-                box.logout()
+                raise ValueError(f"unknown action {action}")
         elif action == "model-test":
             reply, used = backends.complete(cfg, backends.Request(
                 system="Answer in one short sentence.", prompt="Say hello and name the model you are.",
