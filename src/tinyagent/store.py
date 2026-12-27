@@ -255,6 +255,16 @@ class Store:
             " FROM conversations c ORDER BY last_ts DESC"
         )
 
+    def totals(self, since: float) -> dict:
+        """Figures for the overview page: what went out since `since`, and how much is remembered."""
+        sent = self._one("SELECT COUNT(*) AS n, COUNT(DISTINCT conv_id) AS c FROM messages"
+                         " WHERE role = 'assistant' AND ts >= ?", since)
+        return {"sent_today": sent["n"], "sessions_today": sent["c"],
+                "memories": self._one("SELECT COUNT(*) AS n FROM memories")["n"]}
+
+    def upcoming_tasks(self, limit: int = 5) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM tasks WHERE next_run IS NOT NULL ORDER BY next_run LIMIT ?", limit)
+
     def search_messages(self, conv_id: int, query: str, limit: int = 20) -> list[sqlite3.Row]:
         return self._all(
             "SELECT * FROM messages WHERE conv_id = ? AND text LIKE ? ORDER BY id DESC LIMIT ?",

@@ -246,6 +246,17 @@ class MailBook:
             self.save()
             return rule
 
+    def move_rule(self, rule_id: str, step: int) -> None:
+        """Rules are tried in order, so their order is part of what they mean."""
+        with self._lock:
+            rule = self.rule(rule_id)
+            if rule is None:
+                raise ValueError("no such rule")
+            i = self.rules.index(rule)
+            j = max(0, min(len(self.rules) - 1, i + (1 if step > 0 else -1)))
+            self.rules.insert(j, self.rules.pop(i))
+            self.save()
+
     def delete_rule(self, rule_id: str) -> None:
         with self._lock:
             self.rules = [r for r in self.rules if r["id"] != rule_id]

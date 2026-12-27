@@ -6,77 +6,113 @@
 <title>tinyagent</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --ink: #16181d; --muted: #667085; --line: #e4e7ec;
-    --brand: #4f46e5; --brand-soft: #eef2ff; --teal: #0f9f8f; --ok: #12805c; --ok-soft: #e7f6ef;
-    --warn: #b45309; --warn-soft: #fff4e0; --bad: #b42318; --bad-soft: #fdecea; --field: #ffffff;
+    --bg: #f6f6f3; --card: #ffffff; --ink: #1b1d22; --muted: #5b616b; --line: #e4e4df; --soft: #efefea;
+    --brand: #4338ca; --brand-ink: #ffffff; --brand-soft: #eef0ff; --brand-text: #3730a3;
+    --ok: #14532d; --ok-dot: #1e8e4e; --ok-soft: #e7f5ec; --warn: #7a3a06; --warn-soft: #fdf2dc;
+    --bad: #b42318; --bad-text: #8a1c13; --bad-soft: #fdecea; --bad-line: #f3c4be; --idle: #8a8f98; --field: #ffffff; --field-line: #c9cac4;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1115; --card: #181b21; --ink: #eceef2; --muted: #98a2b3; --line: #2a2f38;
-      --brand: #8b93ff; --brand-soft: #23264a; --teal: #2dd4bf; --ok: #4ade80; --ok-soft: #14301f;
-      --warn: #fbbf24; --warn-soft: #3a2c0c; --bad: #f87171; --bad-soft: #3b1614; --field: #11141a;
+      --bg: #0f1115; --card: #181b21; --ink: #eceef2; --muted: #a3acba; --line: #2a2f38; --soft: #232831;
+      --brand: #8b93ff; --brand-ink: #0f1115; --brand-soft: #23264a; --brand-text: #c3c8ff;
+      --ok: #86efac; --ok-dot: #4ade80; --ok-soft: #14301f; --warn: #fbbf24; --warn-soft: #3a2c0c;
+      --bad: #f87171; --bad-text: #fca5a5; --bad-soft: #3b1614; --bad-line: #6b2420; --idle: #6b7280; --field: #11141a; --field-line: #3a404b;
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
-  header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-  header svg { width: 44px; height: 44px; flex: none; }
-  header h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  header .grow { flex: 1; min-width: 0; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-          padding: 18px; margin-bottom: 14px; }
+  body { margin: 0; background: var(--bg); color: var(--ink); display: flex; min-height: 100vh;
+         font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .side { width: 220px; flex: none; background: var(--card); border-right: 1px solid var(--line); padding: 18px 12px;
+          display: flex; flex-direction: column; gap: 16px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font-weight: 700; font-size: 17px; }
+  .brand svg { width: 30px; height: 30px; flex: none; }
+  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px;
+                background: transparent; color: var(--muted); font-weight: 500; text-align: left; white-space: nowrap; }
+  .nav button:hover { background: var(--soft); }
+  .nav button.on { background: var(--brand-soft); color: var(--brand-text); font-weight: 600; }
+  .nav button svg { width: 18px; height: 18px; flex: none; }
+  .nav button span.l { flex: 1; }
+  .badge { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 600; text-align: center; }
+  .side .foot { margin-top: auto; padding: 0 8px; color: var(--muted); font-size: 12.5px; }
+  main { flex: 1; min-width: 0; padding: 22px 28px 60px; }
+  .wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .top .grow { flex: 1 1 240px; min-width: 0; }
+  .top h1 { font-size: 25px; margin: 0; letter-spacing: -0.01em; }
+  .top .sub { color: var(--muted); }
+  .top select { width: auto; }
+  .page { display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
   .card h2 { font-size: 16px; margin: 0 0 4px; }
   .card > p.lead { color: var(--muted); margin: 0 0 14px; font-size: 14px; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-          font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+          font-size: 13px; font-weight: 500; white-space: nowrap; flex: none; }
   .pill.ok { background: var(--ok-soft); color: var(--ok); }
   .pill.warn { background: var(--warn-soft); color: var(--warn); }
-  .pill.bad { background: var(--bad-soft); color: var(--bad); }
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .pill.bad { background: var(--bad-soft); color: var(--bad-text); }
+  .pill.idle { background: var(--soft); color: var(--muted); }
+  .pill.info { background: var(--brand-soft); color: var(--brand-text); }
+  .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px;
+           background: var(--bad-soft); border: 1px solid var(--bad-line); color: var(--bad-text); }
+  .alert .t { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+  .alert button { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; }
+  .tile .k, .tile .n { color: var(--muted); font-size: 13px; }
+  .tile .v { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .panel .ph { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .panel .ph h2 { flex: 1; margin: 0; }
+  .link { border: 0; background: transparent; color: var(--brand-text); font-weight: 500; padding: 6px 8px; }
+  .srow { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--soft); }
+  .srow .b { flex: 1; min-width: 0; }
+  .srow .b b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+  .srow .b small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .srow .b small.bad { color: var(--bad-text); }
+  .dotc { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--idle); }
+  .dotc.ok { background: var(--ok-dot); } .dotc.bad { background: var(--bad); } .dotc.info { background: var(--brand); }
+  .steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
   .steps li { display: flex; gap: 10px; align-items: flex-start; }
   .dot { width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center;
          font-size: 13px; font-weight: 700; background: var(--line); color: var(--muted); margin-top: 1px; }
-  .dot.done { background: var(--ok); color: #fff; }
+  .dot.done { background: var(--ok-dot); color: #fff; }
   .steps b { display: block; }
   .steps span { color: var(--muted); font-size: 14px; }
   label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
   .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin: 3px 0 0; }
-  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], select {
-    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
+  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], input[type=search], select {
+    width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--field-line); border-radius: 10px;
     background: var(--field); color: var(--ink); font: inherit; }
-  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-  button { font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 9px; cursor: pointer;
-           border: 1px solid var(--line); background: var(--card); color: var(--ink); }
-  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-  @media (prefers-color-scheme: dark) { button.primary { color: #0f1115; } }
-  button.danger { color: var(--bad); }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  button { font: inherit; font-weight: 600; min-height: 40px; padding: 8px 14px; border-radius: 10px; cursor: pointer;
+           border: 1px solid var(--field-line); background: var(--card); color: var(--ink); }
+  button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+  button.danger { color: var(--bad); border-color: var(--bad-line); }
   button:disabled { opacity: .55; cursor: default; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
   .note { font-size: 14px; color: var(--muted); }
-  .msg { font-size: 14px; }
-  .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad); }
+  .msg { font-size: 14px; overflow-wrap: anywhere; }
+  .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad-text); }
   .qr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
   .qr .code { width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px;
               border: 1px solid var(--line); line-height: 0; }
   .qr .code svg { width: 100%; height: auto; display: block; }
   .qr ol { margin: 0; padding-left: 20px; flex: 1; min-width: 220px; }
   .bigcode { font: 700 26px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em;
-             background: var(--brand-soft); color: var(--brand); padding: 10px 14px; border-radius: 10px;
+             background: var(--brand-soft); color: var(--brand-text); padding: 10px 14px; border-radius: 10px;
              display: inline-block; margin-top: 10px; }
   .list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); }
   .item:first-child { border-top: 0; }
   .item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .name small { color: var(--muted); display: block; font-size: 12.5px; }
-  .item select { width: auto; flex: none; padding: 6px 8px; }
   .item.off .name { color: var(--muted); }
-  .choice { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
-            margin-top: 8px; cursor: pointer; align-items: flex-start; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .choice { display: flex; gap: 10px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 12px;
+            margin: 0; cursor: pointer; align-items: flex-start; font-weight: 400; }
   .choice input { margin-top: 4px; accent-color: var(--brand); }
   .choice.on { border-color: var(--brand); background: var(--brand-soft); }
   .choice b { display: block; } .choice span { color: var(--muted); font-size: 13.5px; }
@@ -84,51 +120,137 @@
   .check { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-top: 12px; }
   .check input { width: 17px; height: 17px; accent-color: var(--brand); }
   details { border-top: 1px solid var(--line); padding: 10px 0 0; margin-top: 10px; }
-  details:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
   summary { cursor: pointer; font-weight: 600; }
-  summary small { color: var(--muted); font-weight: 400; }
-  .sub-h { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
-           margin: 14px 0 6px; font-weight: 700; }
-  .line { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 14px; }
-  .line .t { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .line button { padding: 2px 8px; font-size: 12.5px; flex: none; }
-  .bubble { padding: 7px 10px; border-radius: 10px; background: var(--bg); margin: 5px 0; font-size: 14px;
-            white-space: pre-wrap; overflow-wrap: anywhere; }
-  .bubble.a { background: var(--brand-soft); }
-  .bubble small { color: var(--muted); display: block; font-size: 12px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
   .head h2 { margin: 0; }
   .switch { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; font-size: 14px;
             color: var(--muted); cursor: pointer; }
   .switch input { width: 17px; height: 17px; accent-color: var(--brand); }
   ol.plain { margin: 0 0 4px; padding-left: 20px; }
-  .btnlink { display: inline-block; margin: 8px 0; padding: 9px 14px; border-radius: 9px; font-weight: 600;
-             background: var(--brand); color: #fff; text-decoration: none; }
-  @media (prefers-color-scheme: dark) { .btnlink { color: #0f1115; } }
+  .btnlink { display: inline-block; margin: 8px 0; padding: 9px 14px; border-radius: 10px; font-weight: 600;
+             background: var(--brand); color: var(--brand-ink); text-decoration: none; }
   .hide { display: none !important; }
-  .lang { background: none; border: 0; color: var(--muted); padding: 4px 6px; font-weight: 500; }
-  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 22px; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--soft); flex: none; }
+  .seg button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+                font-weight: 400; font-size: 14px; white-space: nowrap; }
+  .seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+  .seg.dim { opacity: .5; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pills button { border-radius: 999px; font-weight: 500; }
+  .pills button.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  .pills input { flex: 1 1 180px; width: auto; }
+  .crow { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--soft); }
+  .crow:first-child { border-top: 0; }
+  .crow .b { flex: 1 1 200px; min-width: 0; }
+  .crow .b b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .crow .b small { color: var(--muted); font-size: 13px; }
+  .crow.off .b b { color: var(--muted); font-weight: 500; }
+  .tog { width: 46px; min-height: 0; height: 26px; padding: 0; border: 0; border-radius: 999px; background: var(--idle); position: relative; flex: none; }
+  .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+                box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .12s; }
+  .tog.on { background: var(--brand); } .tog.on::after { left: 23px; }
+  @media (prefers-reduced-motion: reduce) { .tog::after { transition: none; } }
+  .ed { border-top: 1px solid var(--soft); padding: 4px 0; }
+  .ed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ed-open { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent;
+             text-align: left; padding: 6px 4px; font-weight: 400; }
+  .ed-open .b { flex: 1; min-width: 0; }
+  .ed-open .b b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .ed-open .b small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .ed-open .b small.bad { color: var(--bad-text); }
+  .num { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--brand-soft);
+         color: var(--brand-text); font-size: 13px; font-weight: 600; }
+  .icon { width: 40px; padding: 0; display: grid; place-items: center; }
+  .icon svg { width: 16px; height: 16px; }
+  .ed-body { margin: 6px 0 10px; padding: 4px 16px 16px; border-radius: 12px; background: var(--bg); }
+  .sess { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+  .sess-list { flex: 1 1 220px; padding: 8px; max-height: 70vh; overflow-y: auto; }
+  .sess-list button { display: block; width: 100%; border: 0; text-align: left; background: transparent; padding: 8px 12px; font-weight: 400; }
+  .sess-list button.on { background: var(--brand-soft); }
+  .sess-list b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .sess-list small { color: var(--muted); font-size: 13px; }
+  .sess-main { flex: 3 1 380px; min-width: 0; }
+  .bubbles { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .bubble { max-width: 86%; padding: 8px 12px; border-radius: 14px; background: var(--soft); align-self: flex-start;
+            white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; }
+  .bubble.a { background: var(--brand-soft); align-self: flex-end; }
+  .bubble small { color: var(--muted); display: block; font-size: 12px; }
+  .line { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--soft); font-size: 14.5px; }
+  .line .t { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .line .t small { display: block; color: var(--muted); font-size: 13px; }
+  .line button { min-height: 32px; padding: 3px 10px; font-size: 13px; flex: none; }
+  .empty { padding: 26px 0; text-align: center; color: var(--muted); }
+  #toast { position: fixed; right: 20px; bottom: 20px; max-width: min(360px, calc(100vw - 40px)); padding: 11px 16px; border-radius: 12px;
+           background: var(--ink); color: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.22); z-index: 9; overflow-wrap: anywhere; }
+  #toast.bad { background: var(--bad); color: #fff; }
+  @media (max-width: 820px) {
+    body { display: block; }
+    .side { position: static; width: auto; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 8px; }
+    .nav { flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+    .nav button { flex: none; }
+    .side .foot { display: none; }
+    main { padding: 16px 14px 60px; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <header>
+<aside class="side">
+  <div class="brand">
     <svg viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs>
       <rect width="256" height="256" rx="60" fill="url(#g)"/>
       <path d="M72 58h112a30 30 0 0 1 30 30v62a30 30 0 0 1-30 30h-62l-40 32v-32H72a30 30 0 0 1-30-30V88a30 30 0 0 1 30-30z" fill="#fff"/>
       <path d="M84 96l30 23-30 23" fill="none" stroke="#4f46e5" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
       <rect x="130" y="134" width="46" height="15" rx="7.5" fill="#2dd4bf"/></svg>
-    <div class="grow"><h1>tinyagent</h1><div class="sub" id="sub"></div></div>
+    <span>tinyagent</span>
+  </div>
+  <nav class="nav" id="nav"></nav>
+  <div class="foot" id="foot"></div>
+</aside>
+<main><div class="wrap">
+  <header class="top">
+    <div class="grow"><h1 id="title"></h1><div class="sub" id="sub"></div></div>
     <span class="pill warn" id="status"></span>
-    <button class="lang" id="lang" type="button"></button>
+    <select id="inst" class="hide"></select>
+    <div class="seg" role="group" id="lang"><button type="button" data-l="zh">中文</button><button type="button" data-l="en">EN</button></div>
   </header>
 
-  <section class="card" id="c-steps">
-    <h2 data-t="steps_title"></h2>
-    <ul class="steps" id="steps"></ul>
-  </section>
+  <div class="page" id="p-overview">
+    <div id="alerts" class="page"></div>
+    <section class="card hide" id="c-steps">
+      <h2 data-t="steps_title"></h2>
+      <ul class="steps" id="steps"></ul>
+    </section>
+    <div class="tiles" id="tiles"></div>
+    <div class="panels" id="panels"></div>
+  </div>
 
+  <div class="page hide" id="p-chats">
+    <div class="pills" id="chat-filters"></div>
+    <section class="card">
+      <div id="chats"></div>
+      <div class="row"><button type="button" id="chats-more" class="hide"></button></div>
+      <p class="hint" data-t="chats_lead"></p>
+    </section>
+  </div>
+
+  <div class="page hide" id="p-mail">
+    <section class="card" id="c-mail">
+      <div class="head"><h2 data-t="mail_boxes"></h2>
+        <label class="switch"><input type="checkbox" id="mail-on"><span data-t="mail_watch"></span></label></div>
+      <p class="lead" data-t="mail_lead"></p>
+      <div id="mail-accounts"></div>
+      <div class="row"><button type="button" id="mail-add-account" data-t="mail_add_box"></button></div>
+    </section>
+    <section class="card" id="c-rules">
+      <div class="head"><h2 data-t="mail_rules"></h2>
+        <button class="primary" type="button" id="mail-add-rule" data-t="mail_add_rule"></button></div>
+      <p class="lead" data-t="mail_rules_hint"></p>
+      <div id="mail-rules"></div>
+    </section>
+  </div>
+
+  <div class="page hide" id="p-channels">
   <section class="card" id="c-wa">
     <div class="head"><h2>WhatsApp</h2>
       <label class="switch"><input type="checkbox" id="wa-on"><span data-t="ch_on"></span></label></div>
@@ -208,49 +330,50 @@
       <p class="hint" data-t="wx_limits"></p>
     </div>
   </section>
+  </div>
 
-  <section class="card" id="c-chats">
-    <h2 data-t="chats_title"></h2>
-    <p class="lead" data-t="chats_lead"></p>
-    <div class="list" id="chats"></div>
-    <div class="row"><button type="button" id="chats-more" class="hide"></button></div>
-  </section>
+  <div class="page hide" id="p-model">
+    <section class="card">
+      <div class="head"><h2 data-t="ov_models"></h2>
+        <button type="button" id="model-test" data-t="model_test"></button></div>
+      <p class="lead" id="model-lead"></p>
+      <div id="model-health"></div>
+      <span class="msg" id="test-msg"></span>
+    </section>
+    <section class="card">
+      <h2 data-t="model_pick"></h2>
+      <label for="backend" data-t="backend"></label>
+      <select id="backend"></select>
+      <div class="two">
+        <div><label for="model-claude" data-t="model_claude"></label><input type="text" id="model-claude" autocomplete="off">
+          <p class="hint" data-t="model_claude_hint"></p></div>
+        <div><label for="model-codex" data-t="model_codex"></label><input type="text" id="model-codex" autocomplete="off">
+          <p class="hint" data-t="model_codex_hint"></p></div>
+      </div>
+      <label data-t="perm"></label>
+      <div id="perms" class="choices"></div>
+      <p class="hint" data-t="perm_note"></p>
+      <div class="row">
+        <button class="primary" type="button" id="model-save" data-t="save"></button>
+        <span class="msg" id="model-msg"></span>
+      </div>
+    </section>
+  </div>
 
-  <section class="card">
-    <h2 data-t="model_title"></h2>
-    <p class="lead" id="model-lead"></p>
-    <div id="model-health"></div>
-    <label for="backend" data-t="backend"></label>
-    <select id="backend"></select>
-    <div class="two">
-      <div><label for="model-claude" data-t="model_claude"></label><input type="text" id="model-claude" autocomplete="off">
-        <p class="hint" data-t="model_claude_hint"></p></div>
-      <div><label for="model-codex" data-t="model_codex"></label><input type="text" id="model-codex" autocomplete="off">
-        <p class="hint" data-t="model_codex_hint"></p></div>
+  <div class="page hide" id="p-sessions">
+    <div class="sess">
+      <section class="card sess-list" id="sess-list"></section>
+      <section class="card sess-main">
+        <div class="pills">
+          <div class="seg" role="group" id="sess-views"></div>
+          <input type="search" id="sess-q">
+        </div>
+        <div id="sess-body"></div>
+      </section>
     </div>
-    <label data-t="perm"></label>
-    <div id="perms"></div>
-    <p class="hint" data-t="perm_note"></p>
-    <div class="row">
-      <button class="primary" type="button" id="model-save" data-t="save"></button>
-      <button type="button" id="model-test" data-t="model_test"></button>
-      <span class="msg" id="model-msg"></span>
-    </div>
-  </section>
+  </div>
 
-  <section class="card" id="c-mail">
-    <div class="head"><h2 data-t="mail_title"></h2>
-      <label class="switch"><input type="checkbox" id="mail-on"><span data-t="ch_on"></span></label></div>
-    <p class="lead" data-t="mail_lead"></p>
-    <div class="sub-h" data-t="mail_boxes"></div>
-    <div id="mail-accounts"></div>
-    <div class="row" style="margin-top:8px"><button type="button" id="mail-add-account" data-t="mail_add_box"></button></div>
-    <div class="sub-h" style="margin-top:20px" data-t="mail_rules"></div>
-    <p class="hint" style="margin:0 0 8px" data-t="mail_rules_hint"></p>
-    <div id="mail-rules"></div>
-    <div class="row" style="margin-top:8px"><button type="button" id="mail-add-rule" data-t="mail_add_rule"></button></div>
-  </section>
-
+  <div class="page hide" id="p-settings">
   <section class="card">
     <h2 data-t="gen_title"></h2>
     <div class="two">
@@ -264,13 +387,6 @@
       <span class="msg" id="gen-msg"></span>
     </div>
   </section>
-
-  <section class="card">
-    <h2 data-t="data_title"></h2>
-    <p class="lead" data-t="data_lead"></p>
-    <div id="sessions"></div>
-  </section>
-
   <section class="card">
     <h2 data-t="inst_title"></h2>
     <p class="lead" data-t="inst_lead"></p>
@@ -283,9 +399,8 @@
     </div>
     <div id="inst-out"></div>
   </section>
-
-  <footer id="foot"></footer>
-</main>
+  </div>
+</div></main>
 
 <script>
 "use strict";
@@ -358,6 +473,25 @@ const T = {
     inst_made: "Started “{0}”. Open its settings page to link an account — give this link to its owner and keep it private. It is shown only once; later, run  tinyagent -i {0} web  on the machine.", inst_open: "Open its settings page", inst_copy: "Copy link", inst_copied: "Copied",
     inst_noservice: "No service manager was found, so it will not restart by itself after a reboot.",
     foot: "tinyagent {0} · data in ~/.tinyagent", err: "Something went wrong: {0}",
+    nav_overview: "Overview", nav_chats: "Chats", nav_mail: "Email", nav_channels: "Channels", nav_model: "Model", nav_sessions: "Sessions & memory", nav_settings: "Settings",
+    sub_overview: "What is working and what needs you", sub_chats: "Where the agent answers, and how", sub_mail: "Mailboxes, rules and daily digests",
+    sub_channels: "Connect WhatsApp, Telegram and WeChat", sub_model: "Which subscription answers, and what it may do", sub_sessions: "Conversations, memories and reminders", sub_settings: "General options and agents for other people",
+    all_ok: "All good", problems: "{0} to fix", fix: "Fix", manage: "Manage", view_all: "View all",
+    tile_sent: "Sent today", tile_sent_n: "in {0} session(s)", tile_queue: "Mail waiting", tile_queue_n: "for the next digest", tile_tasks: "Coming up", tile_tasks_n: "next: {0}", tile_tasks_none: "nothing scheduled",
+    tile_mem: "Memories", tile_mem_n: "across all sessions",
+    ov_channels: "Channels", ov_models: "Models", ov_mail: "Email", ov_tasks: "Coming up",
+    online: "Online", connecting: "Connecting", not_linked: "Not linked", off: "Off", ok: "OK", failing: "Failing", unchecked: "Not checked yet", scheduled: "Scheduled",
+    first: "First choice", backup: "Backup", checked_at: "checked {0}", not_installed: "Not installed", chats_on: "{0} chat(s) on",
+    mail_off: "Email watching is off.", no_boxes: "No mailbox yet.", no_rules: "No rule yet: mail is only read once a rule asks for it.", none_coming: "Nothing scheduled.",
+    rules_n: "{0} rule(s)", waiting_n: "{0} waiting",
+    pr_nomodel: "No model can answer: neither claude nor codex is installed and signed in on this machine.", pr_nochannel: "No messaging app is connected.", pr_nochat: "No chat is switched on, so the agent answers nowhere.",
+    pr_mail: "Mailbox {0} cannot sign in. {1}", pr_backend: "{0} is not answering. {1}", pr_channel: "{0} cannot connect. {1}",
+    e_basic: "Microsoft has switched off password sign-in for this kind of mailbox, so it cannot be used here. Forwarding its mail to a Gmail mailbox works.", e_creds: "The mail server refused the password. For Gmail use a 16-letter app password, not the account password.",
+    m_nothing: "Nothing is waiting for this rule yet: it only collects mail that arrives after it was saved.", m_posted: "Sent.", m_unreachable: "Its chat cannot be reached right now.",
+    f_all: "All", search: "Search", chat_on: "Answer in this chat", m_always_s: "Every message", m_trigger_s: "When called ({0})", no_match: "Nothing matches.",
+    mail_watch: "Watch email", up: "Move up", down: "Move down", r_all: "all mail", r_from: "from {0}", r_subj: "subject has {0}", r_not: "not {0}", r_and: " and ", r_or: " or ",
+    model_pick: "Choice and permissions", s_talk: "Conversation", pick_session: "Choose a session on the left.", no_sessions: "No conversation yet.", sess_n: "{0} messages · {1}",
+    inst_go: "Agent: {0}", inst_stopped: " (stopped)",
   },
   zh: {
     sub_ok: "运行中", st_ok: "工作正常", st_setup: "需要设置", st_off: "未连接",
@@ -427,14 +561,52 @@ const T = {
     inst_made: "已启动“{0}”。打开它的设置页面去关联账号——把这个链接交给它的主人，并注意保密。链接只显示这一次；以后需要在机器上运行  tinyagent -i {0} web  获取。", inst_open: "打开它的设置页面", inst_copy: "复制链接", inst_copied: "已复制",
     inst_noservice: "没有找到服务管理器，所以重启机器后它不会自动恢复。",
     foot: "tinyagent {0} · 数据在 ~/.tinyagent", err: "出错了：{0}",
+    nav_overview: "总览", nav_chats: "聊天", nav_mail: "邮件", nav_channels: "渠道", nav_model: "模型与权限", nav_sessions: "会话与记忆", nav_settings: "设置",
+    sub_overview: "哪里正常，哪里需要你处理", sub_chats: "它在哪些聊天里回复、怎么回复", sub_mail: "邮箱、分发规则和每日汇总",
+    sub_channels: "连接 WhatsApp、Telegram 和微信", sub_model: "用哪个订阅回答，以及它能做什么", sub_sessions: "对话记录、记忆和提醒", sub_settings: "通用选项，以及给其他人的 agent",
+    all_ok: "一切正常", problems: "{0} 个问题", fix: "去处理", manage: "管理", view_all: "查看全部",
+    tile_sent: "今天发出", tile_sent_n: "来自 {0} 个会话", tile_queue: "待发邮件", tile_queue_n: "等下一次汇总", tile_tasks: "接下来的提醒", tile_tasks_n: "最近：{0}", tile_tasks_none: "暂无安排",
+    tile_mem: "记忆", tile_mem_n: "所有会话合计",
+    ov_channels: "渠道", ov_models: "模型", ov_mail: "邮件", ov_tasks: "接下来的提醒",
+    online: "在线", connecting: "连接中", not_linked: "未关联", off: "已关闭", ok: "正常", failing: "失败", unchecked: "尚未检查", scheduled: "已排期",
+    first: "首选", backup: "备用", checked_at: "检查于 {0}", not_installed: "未安装", chats_on: "已启用 {0} 个聊天",
+    mail_off: "邮件监控已关闭。", no_boxes: "还没有邮箱。", no_rules: "还没有规则：只有规则要的邮件才会被读取。", none_coming: "暂无安排。",
+    rules_n: "{0} 条规则", waiting_n: "{0} 封待发",
+    pr_nomodel: "没有可用的模型：这台机器上没有安装并登录 claude 或 codex。", pr_nochannel: "没有连接任何聊天软件。", pr_nochat: "没有打开任何聊天，所以它不会在任何地方回复。",
+    pr_mail: "邮箱 {0} 无法登录。{1}", pr_backend: "{0} 无法回答。{1}", pr_channel: "{0} 连接不上。{1}",
+    e_basic: "微软已停用这类邮箱的密码登录，所以暂时不支持。可以把它的邮件自动转发到 Gmail 邮箱。", e_creds: "邮件服务器拒绝了密码。Gmail 请填 16 位的应用专用密码，不是账号登录密码。",
+    m_nothing: "这条规则还没有待发的邮件：它只收集保存规则之后新到的邮件。", m_posted: "已发送。", m_unreachable: "它的聊天现在连不上。",
+    f_all: "全部", search: "搜索", chat_on: "在这个聊天里回复", m_always_s: "每条消息", m_trigger_s: "被叫到时（{0}）", no_match: "没有匹配的内容。",
+    mail_watch: "监控邮件", up: "上移", down: "下移", r_all: "所有邮件", r_from: "发件人含 {0}", r_subj: "标题含 {0}", r_not: "不含 {0}", r_and: " 且 ", r_or: " 或 ",
+    model_pick: "选择与权限", s_talk: "对话", pick_session: "在左边选一个会话。", no_sessions: "还没有对话。", sess_n: "{0} 条消息 · {1}",
+    inst_go: "实例：{0}", inst_stopped: "（已停止）",
   },
 };
 let lang = localStorage.getItem("ta_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
 const t = (key, ...args) => (T[lang][key] ?? key).replace(/\{(\d)\}/g, (_, i) => args[i] ?? "");
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const btn = (cls, text, fn) => { const b = el("button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
+function svg(d) {
+  const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  for (const [k, v] of Object.entries({fill: "none", stroke: "currentColor", "stroke-width": "1.9", "stroke-linecap": "round", "stroke-linejoin": "round", d})) p.setAttribute(k, v);
+  s.append(p); return s;
+}
+const CH = {whatsapp: "WhatsApp", telegram: "Telegram", wechat: "WeChat"};
+const PAGES = {
+  overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  chats: "M4 5h16v11H9l-5 4z",
+  mail: "M3 6h18v12H3zM3 7l9 6 9-6",
+  channels: "M9 15l6-6M10 6l1-1a4 4 0 0 1 6 6l-1 1M14 18l-1 1a4 4 0 0 1-6-6l1-1",
+  model: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+  sessions: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
+  settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
+};
 
 let state = null, showAllChats = false, formsLoaded = false;
+let page = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : "overview";
+let chatFilter = "all", chatQuery = "", selSession = null, sessView = "talk", sessData = null, sessStamp = "";
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", body: JSON.stringify(body),
@@ -445,19 +617,58 @@ async function api(path, body) {
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
+// Turn what a server or library said into something a person can act on.
+function nice(text) {
+  const m = String(text ?? "").replace(/^b'(.*)'$/s, "$1").replace(/^b"(.*)"$/s, "$1");
+  if (/basic authentication is disabled/i.test(m)) return t("e_basic");
+  if (/AUTHENTICATIONFAILED|invalid credentials/i.test(m)) return t("e_creds");
+  const known = {"Nothing is waiting for this rule yet.": "m_nothing", "Posted.": "m_posted", "Its chat is not reachable right now.": "m_unreachable"};
+  return known[m] ? t(known[m]) : m;
+}
+let toastTimer = 0;
+function toast(text, ok = true) {
+  let box = $("toast");
+  if (!box) { box = el("div"); box.id = "toast"; box.setAttribute("role", "status"); document.body.append(box); }
+  box.textContent = text; box.className = ok ? "" : "bad";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => box.remove(), ok ? 2600 : 6000);
+}
+const oops = e => toast(t("err", nice(e.message)), false);
 function say(id, text, ok) { const m = $(id); m.textContent = text; m.className = "msg " + (ok ? "ok" : "bad"); }
 async function run(btn, msgId, fn) {
   btn.disabled = true;
-  try { const text = await fn(); say(msgId, text || t("saved"), true); }
-  catch (e) { say(msgId, t("err", e.message), false); }
+  try { const text = await fn(); say(msgId, nice(text) || t("saved"), true); if (!text) toast(t("saved")); }
+  catch (e) { say(msgId, t("err", nice(e.message)), false); }
   finally { btn.disabled = false; }
   refresh();
 }
+const post = async (path, body) => { try { await api(path, body); } catch (err) { oops(err); } refresh(); };
 
+function go(p) {
+  page = PAGES[p] ? p : "overview";
+  if (location.hash.slice(1) !== page) history.replaceState(null, "", "#" + page);
+  for (const name of Object.keys(PAGES)) $("p-" + name).classList.toggle("hide", name !== page);
+  $("title").textContent = t("nav_" + page); $("sub").textContent = t("sub_" + page);
+  drawNav();
+  if (page === "sessions" && state) drawSessions(state);
+  window.scrollTo(0, 0);
+}
+function drawNav() {
+  const counts = {};
+  for (const p of problems(state)) counts[p.page] = (counts[p.page] || 0) + 1;
+  const nav = $("nav"); nav.replaceChildren();
+  for (const [name, icon] of Object.entries(PAGES)) {
+    const b = btn(name === page ? "on" : "", null, () => go(name));
+    if (name === page) b.setAttribute("aria-current", "page");
+    b.append(svg(icon), el("span", "l", t("nav_" + name)));
+    if (counts[name]) b.append(el("span", "badge", String(counts[name])));
+    nav.append(b);
+  }
+}
 function staticText() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
-  $("lang").textContent = lang === "zh" ? "English" : "中文";
+  document.querySelectorAll("#lang button").forEach(b => { b.classList.toggle("on", b.dataset.l === lang); b.setAttribute("aria-pressed", b.dataset.l === lang); });
+  $("sess-q").placeholder = t("search"); $("sess-q").setAttribute("aria-label", t("search"));
 }
 
 const LEVELS = {
@@ -499,27 +710,6 @@ function fillForms(s) {
   $("wx-on").checked = st["wechat.enabled"];
   $("trigger").value = st.trigger; $("prefix").value = st.reply_prefix; $("tz").value = st.timezone;
   $("idle").value = st.auto_new_hours;
-}
-
-function drawSteps(s) {
-  const live = Object.entries(s.channels).filter(([, c]) => c.connected).map(([n]) => ({whatsapp: "WhatsApp", telegram: "Telegram", wechat: "WeChat"}[n] || n));
-  const model = s.backends.order[0], wa = live.length > 0, on = s.chats.filter(c => c.mode !== "off").length;
-  const rows = [
-    [!!model, t("s_model"), model ? t("s_model_ok", s.backends.order.join(" → ")) : t("s_model_no")],
-    [wa, t("s_wa"), wa ? t("s_wa_ok", live.join(", ")) : t("s_wa_no")],
-    [on > 0, t("s_chat"), on > 0 ? t("s_chat_ok", on) : t("s_chat_no")],
-  ];
-  const ul = $("steps"); ul.replaceChildren();
-  rows.forEach(([done, title, text], i) => {
-    const li = el("li"); const body = el("div");
-    body.append(el("b", "", title), el("span", "", text));
-    li.append(el("div", "dot" + (done ? " done" : ""), done ? "✓" : String(i + 1)), body); ul.append(li);
-  });
-  const ready = rows.every(r => r[0]);
-  const pill = $("status");
-  pill.className = "pill " + (ready ? "ok" : wa || !on ? "warn" : "bad");
-  pill.textContent = ready ? t("st_ok") : wa || !on ? t("st_setup") : t("st_off");
-  $("sub").textContent = t("sub_ok") + " · " + (s.backends.order[0] || "—");
 }
 
 let lastQr = "";
@@ -578,44 +768,6 @@ function showPairCode(code) {
   const out = $("pair-out"); out.replaceChildren(el("p", "note", t("pair_code_ok")), el("div", "bigcode", code));
 }
 
-function drawChats(s) {
-  const box = $("chats"); box.replaceChildren();
-  const all = s.chats, on = all.filter(c => c.mode !== "off" || c.kind !== "group");
-  const hidden = all.length - on.length;
-  const shown = showAllChats ? all : on;
-  if (!all.length) box.append(el("div", "item note", t("no_chats")));
-  for (const c of shown) {
-    const row = el("div", "item" + (c.mode === "off" ? " off" : ""));
-    const name = el("div", "name", c.name);
-    name.append(el("small", "", t("k_" + c.kind) + " · " + c.channel));
-    const sel = el("select");
-    for (const m of ["off", "trigger", "always"]) {
-      const o = el("option", "", t("m_" + m, s.settings.trigger)); o.value = m; sel.append(o);
-    }
-    sel.value = c.mode;
-    sel.addEventListener("change", async () => {
-      sel.disabled = true;
-      try { await api("/api/chat", {chat_id: c.chat_id, mode: sel.value, name: c.name}); }
-      catch (e) { alert(t("err", e.message)); }
-      refresh();
-    });
-    row.append(name, sel); box.append(row);
-  }
-  const more = $("chats-more");
-  more.classList.toggle("hide", hidden === 0 && !showAllChats);
-  more.textContent = showAllChats ? t("less") : t("more", hidden);
-}
-
-function drawMeta(s) {
-  $("model-lead").textContent = s.backends.installed.length ? t("model_lead_ok", s.backends.installed.join(", ")) : t("model_lead_no");
-  const hb = $("model-health"); hb.replaceChildren();
-  for (const [name, h] of Object.entries(s.backends.health || {}))
-    hb.append(el("p", "msg " + (h.ok ? "ok" : "bad"), h.ok ? t("h_ok", name, h.checked) : t("h_bad", name, h.error)));
-  for (const [name, model] of Object.entries(s.backends.model_problems || {}))
-    hb.append(el("p", "msg bad", t("h_model", name, model)));
-  $("foot").textContent = t("foot", s.version);
-}
-
 function drawInstances(s) {
   const box = $("instances"); box.replaceChildren();
   for (const i of s.instances) {
@@ -645,144 +797,339 @@ function selectOf(options, value) {
   for (const [v, text] of options) { const o = el("option", "", text); o.value = v; sel.append(o); }
   sel.value = value ?? ""; return sel;
 }
-function editorShell(title, meta, open) {
-  const d = el("details"); d.open = !!open;
-  const sum = el("summary", "", title + " "); sum.append(el("small", "", meta));
-  const body = el("div"); d.append(sum, body);
-  return [d, body];
+
+// Everything that needs the owner's attention, each with the page that fixes it.
+function problems(s) {
+  if (!s) return [];
+  const out = [], add = (pg, text) => out.push({page: pg, text});
+  if (!s.backends.order.length) add("model", t("pr_nomodel"));
+  for (const [name, h] of Object.entries(s.backends.health || {})) if (!h.ok) add("model", t("pr_backend", name, nice(h.error)));
+  for (const [name, model] of Object.entries(s.backends.model_problems || {})) add("model", t("h_model", name, model));
+  const chans = Object.entries(s.channels);
+  if (!chans.some(([, c]) => c.connected)) add("channels", t("pr_nochannel"));
+  for (const [name, c] of chans) if (c.enabled && c.error && !c.connected && !c.login) add("channels", t("pr_channel", CH[name] || name, nice(c.error)));
+  if (chans.some(([, c]) => c.connected) && !s.chats.some(c => c.mode !== "off")) add("chats", t("pr_nochat"));
+  if (s.settings["mail.enabled"]) for (const a of s.mail.accounts) if (a.error) add("mail", t("pr_mail", a.name || a.user, nice(a.error)));
+  return out;
+}
+function srow(kind, title, detail, tag, tagKind, badDetail) {
+  const row = el("div", "srow"), b = el("div", "b");
+  b.append(el("b", "", title), el("small", badDetail ? "bad" : "", detail));
+  row.append(el("span", "dotc " + kind), b);
+  if (tag) row.append(el("span", "pill " + tagKind, tag));
+  return row;
+}
+function channelRows(s) {
+  const on = name => s.chats.filter(c => c.mode !== "off" && c.channel === (CH[name] || name)).length;
+  return Object.entries(s.channels).map(([name, c]) => {
+    const label = name === "wechat" ? t("wx_title") : CH[name] || name;
+    if (!c.enabled) return srow("", label, t("off"), t("off"), "idle");
+    if (c.connected) return srow("ok", label, t("chats_on", on(name)), t("online"), "ok");
+    if (c.error && !c.login) return srow("bad", label, nice(c.error), t("failing"), "bad", true);
+    return srow("", label, c.linked ? t("connecting") : t("not_linked"), c.linked ? t("connecting") : t("not_linked"), "idle");
+  });
+}
+function modelRows(s) {
+  const rows = [], health = s.backends.health || {};
+  s.backends.order.forEach((name, i) => {
+    const h = health[name], role = i === 0 ? t("first") : t("backup");
+    if (!h) rows.push(srow("", name, role + " · " + t("unchecked"), t("unchecked"), "idle"));
+    else if (h.ok) rows.push(srow("ok", name, role + " · " + t("checked_at", h.checked), t("ok"), "ok"));
+    else rows.push(srow("bad", name, nice(h.error), t("failing"), "bad", true));
+  });
+  for (const [name, model] of Object.entries(s.backends.model_problems || {})) rows.push(srow("bad", name, t("h_model", name, model), "", "", true));
+  if (!rows.length) rows.push(el("p", "note", t("model_lead_no")));
+  return rows;
+}
+function drawOverview(s) {
+  const probs = problems(s);
+  $("alerts").replaceChildren(...probs.map(p => {
+    const a = el("div", "alert"); a.setAttribute("role", "alert");
+    a.append(el("div", "t", p.text), btn("", t("fix"), () => go(p.page))); return a;
+  }));
+  $("alerts").classList.toggle("hide", !probs.length);
+  const pill = $("status");
+  pill.className = "pill " + (probs.length ? "bad" : "ok");
+  pill.textContent = probs.length ? t("problems", probs.length) : t("all_ok");
+
+  const live = Object.entries(s.channels).filter(([, c]) => c.connected).map(([n]) => CH[n] || n);
+  const model = s.backends.order[0], wa = live.length > 0, on = s.chats.filter(c => c.mode !== "off").length;
+  const steps = [
+    [!!model, t("s_model"), model ? t("s_model_ok", s.backends.order.join(" → ")) : t("s_model_no")],
+    [wa, t("s_wa"), wa ? t("s_wa_ok", live.join(", ")) : t("s_wa_no")],
+    [on > 0, t("s_chat"), on > 0 ? t("s_chat_ok", on) : t("s_chat_no")],
+  ];
+  $("c-steps").classList.toggle("hide", steps.every(r => r[0]));
+  $("steps").replaceChildren(...steps.map(([done, title, text], i) => {
+    const li = el("li"), body = el("div"); body.append(el("b", "", title), el("span", "", text));
+    li.append(el("div", "dot" + (done ? " done" : ""), done ? "✓" : String(i + 1)), body); return li;
+  }));
+
+  const o = s.overview, queued = s.mail.rules.reduce((n, r) => n + (r.queued || 0), 0);
+  const tile = (k, v, n) => { const d = el("div", "tile"); d.append(el("div", "k", k), el("div", "v", String(v)), el("div", "n", n)); return d; };
+  $("tiles").replaceChildren(
+    tile(t("tile_sent"), o.sent_today, t("tile_sent_n", o.sessions_today)),
+    tile(t("tile_queue"), queued, t("tile_queue_n")),
+    tile(t("tile_tasks"), s.sessions.reduce((n, x) => n + x.tasks, 0), o.tasks.length ? t("tile_tasks_n", o.tasks[0].next) : t("tile_tasks_none")),
+    tile(t("tile_mem"), o.memories, t("tile_mem_n")));
+
+  const panel = (title, pg, link, rows) => {
+    const c = el("section", "card panel"), head = el("div", "ph");
+    head.append(el("h2", "", title), btn("link", link, () => go(pg))); c.append(head, ...rows); return c;
+  };
+  let mailRows;
+  if (!s.settings["mail.enabled"]) mailRows = [el("p", "note", t("mail_off"))];
+  else if (!s.mail.accounts.length) mailRows = [el("p", "note", t("no_boxes"))];
+  else mailRows = s.mail.accounts.map(a => {
+    const rules = s.mail.rules.filter(r => !r.account || r.account === a.id), wait = rules.reduce((n, r) => n + (r.queued || 0), 0);
+    return a.error ? srow("bad", a.name || a.user, nice(a.error), t("failing"), "bad", true)
+                   : srow("ok", a.name || a.user, t("rules_n", rules.length) + (wait ? " · " + t("waiting_n", wait) : ""), t("ok"), "ok");
+  });
+  const taskRows = o.tasks.length ? o.tasks.map(k => srow("info", k.prompt, k.next + (k.cron ? " · ↻ " + k.cron : "") + (k.where ? " · " + k.where : ""), "", ""))
+                                  : [el("p", "note", t("none_coming"))];
+  $("panels").replaceChildren(panel(t("ov_channels"), "channels", t("manage"), channelRows(s)), panel(t("ov_models"), "model", t("manage"), modelRows(s)),
+                              panel(t("ov_mail"), "mail", t("manage"), mailRows), panel(t("ov_tasks"), "sessions", t("view_all"), taskRows));
+  $("foot").textContent = t("foot", s.version);
+}
+
+function drawChats(s) {
+  const names = [...new Set(s.chats.map(c => c.channel))];
+  if (chatFilter !== "all" && !names.includes(chatFilter)) chatFilter = "all";
+  const bar = $("chat-filters"), q = bar.querySelector("input") || Object.assign(el("input"), {type: "search"});
+  if (!q.isConnected) q.addEventListener("input", () => { chatQuery = q.value.trim().toLowerCase(); drawChats(state); });
+  q.placeholder = t("search"); q.setAttribute("aria-label", t("search"));
+  const pills = ["all", ...names].map(n => {
+    const b = btn(n === chatFilter ? "on" : "", n === "all" ? t("f_all") : n, () => { chatFilter = n; drawChats(state); });
+    b.setAttribute("aria-pressed", n === chatFilter); return b;
+  });
+  bar.replaceChildren(...(names.length > 1 ? pills : []), q);
+
+  const match = s.chats.filter(c => (chatFilter === "all" || c.channel === chatFilter) && (!chatQuery || c.name.toLowerCase().includes(chatQuery)));
+  const main = match.filter(c => c.mode !== "off" || c.kind !== "group"), hidden = match.length - main.length;
+  const shown = showAllChats || chatQuery ? match : main;
+  const box = $("chats"); box.replaceChildren();
+  if (!s.chats.length) box.append(el("div", "empty", t("no_chats")));
+  else if (!shown.length && !hidden) box.append(el("div", "empty", t("no_match")));
+  const set = async (c, mode) => { try { await api("/api/chat", {chat_id: c.chat_id, mode, name: c.name}); } catch (e) { oops(e); } refresh(); };
+  for (const c of shown) {
+    const on = c.mode !== "off", row = el("div", "crow" + (on ? "" : " off")), b = el("div", "b");
+    b.append(el("b", "", c.name), el("small", "", t("k_" + c.kind) + " · " + c.channel));
+    const seg = el("div", "seg" + (on ? "" : " dim")); seg.setAttribute("role", "group");
+    for (const m of ["always", "trigger"]) {
+      const sb = btn(c.mode === m ? "on" : "", t("m_" + m + "_s", s.settings.trigger), () => set(c, m));
+      sb.setAttribute("aria-pressed", c.mode === m); seg.append(sb);
+    }
+    const tog = btn("tog" + (on ? " on" : ""), null, () => set(c, on ? "off" : c.kind === "group" ? "trigger" : "always"));
+    tog.setAttribute("role", "switch"); tog.setAttribute("aria-checked", on); tog.setAttribute("aria-label", t("chat_on") + ": " + c.name);
+    row.append(b, seg, tog); box.append(row);
+  }
+  const more = $("chats-more");
+  more.classList.toggle("hide", !!chatQuery || (hidden === 0 && !showAllChats));
+  more.textContent = showAllChats ? t("less") : t("more", hidden);
+}
+
+function drawModel(s) {
+  $("model-lead").textContent = s.backends.installed.length ? t("model_lead_ok", s.backends.installed.join(", ")) : t("model_lead_no");
+  $("model-health").replaceChildren(...modelRows(s));
+}
+function drawInstSwitch(s) {
+  const sel = $("inst"); sel.classList.toggle("hide", s.instances.length < 2);
+  sel.replaceChildren(...s.instances.map(i => {
+    const o = el("option", "", t("inst_go", i.name) + (i.running ? "" : t("inst_stopped")));
+    o.value = String(i.port); o.selected = i.current; o.disabled = !i.running && !i.current; return o;
+  }));
+  sel.setAttribute("aria-label", t("inst_title"));
+}
+
+// --- email: mailboxes and rules, each a row that opens into its form ---
+const openEd = new Set();
+function edRow(key, lead, title, meta, metaBad, extras, fill) {
+  const wrap = el("div", "ed"), head = el("div", "ed-head"), body = el("div", "ed-body");
+  const open = btn("ed-open"), b = el("div", "b");
+  b.append(el("b", "", title), el("small", metaBad ? "bad" : "", meta)); open.append(lead, b);
+  const show = on => { body.classList.toggle("hide", !on); open.setAttribute("aria-expanded", on); on ? openEd.add(key) : openEd.delete(key); };
+  open.addEventListener("click", () => show(body.classList.contains("hide")));
+  head.append(open, ...extras); fill(body); wrap.append(head, body); show(openEd.has(key));
+  return wrap;
 }
 function editorButtons(body, actions) {
-  const row = el("div", "row"); const msg = el("span", "msg");
+  const row = el("div", "row"), msg = el("span", "msg");
   for (const [label, cls, fn] of actions) {
-    const b = el("button", cls, label); b.type = "button";
-    b.addEventListener("click", async () => {
-      b.disabled = true; msg.textContent = "";
-      try { const text = await fn(); msg.textContent = text || t("saved"); msg.className = "msg ok"; mailSig = ""; }
-      catch (e) { msg.textContent = t("err", e.message); msg.className = "msg bad"; }
-      b.disabled = false; refresh();
-    });
-    row.append(b);
+    row.append(btn(cls, label, async e => {
+      e.target.disabled = true; msg.textContent = "";
+      try { const text = await fn(); if (text !== false) { msg.textContent = nice(text) || t("saved"); msg.className = "msg ok"; if (!text) toast(t("saved")); mailSig = ""; } }
+      catch (err) { msg.textContent = t("err", nice(err.message)); msg.className = "msg bad"; }
+      e.target.disabled = false; refresh();
+    }));
   }
   row.append(msg); body.append(row);
 }
 function accountEditor(a, isNew) {
-  const meta = isNew ? "" : (a.error ? a.error : a.checked ? t("mail_ok", a.checked) : t("mail_never"));
-  const [d, body] = editorShell(isNew ? t("mail_new_box") : a.name || a.user, meta, isNew);
-  if (a.error) d.querySelector("small").className = "msg bad";
-  const name = inputOf("text", a.name), user = inputOf("text", a.user, "name@gmail.com");
-  const pass = inputOf("password", "", a.has_password ? t("mail_pass_saved") : ""); pass.autocomplete = "new-password";
-  const host = inputOf("text", a.host), folder = inputOf("text", a.folder);
-  const grid = el("div", "two");
-  grid.append(field(t("mail_user"), user), field(t("mail_pass"), pass, t("mail_pass_hint")), field(t("mail_name"), name),
-              field(t("mail_host"), host), field(t("mail_folder"), folder));
-  body.append(grid);
-  const data = () => ({id: a.id, name: name.value, user: user.value, password: pass.value, host: host.value, folder: folder.value});
-  const save = async () => { const r = await api("/api/mail-account-save", data()); a.id = r.account.id; pass.value = ""; };
-  const actions = [[t("save"), "primary", save], [t("mail_test"), "", async () => { await save(); return (await api("/api/mail-account-test", {id: a.id})).message; }]];
-  if (!isNew) actions.push([t("del"), "danger", async () => { if (!confirm(t("mail_del_box"))) return "\u200b"; await api("/api/mail-account-delete", {id: a.id}); }]);
-  editorButtons(body, actions);
-  return d;
+  const key = "a:" + (a.id || "new");
+  if (isNew) openEd.add(key);
+  const meta = isNew ? "" : a.error ? nice(a.error) : (a.user !== a.name ? a.user + " · " : "") + (a.checked ? t("mail_ok", a.checked) : t("mail_never"));
+  const pill = isNew ? [] : [el("span", "pill " + (a.error ? "bad" : a.checked ? "ok" : "idle"), a.error ? t("failing") : a.checked ? t("ok") : t("unchecked"))];
+  return edRow(key, el("span", "dotc " + (a.error ? "bad" : a.checked ? "ok" : "")), isNew ? t("mail_new_box") : a.name || a.user, meta, !!a.error, pill, body => {
+    const name = inputOf("text", a.name), user = inputOf("text", a.user, "name@gmail.com");
+    const pass = inputOf("password", "", a.has_password ? t("mail_pass_saved") : ""); pass.autocomplete = "new-password";
+    const host = inputOf("text", a.host), folder = inputOf("text", a.folder);
+    const grid = el("div", "two");
+    grid.append(field(t("mail_user"), user), field(t("mail_pass"), pass, t("mail_pass_hint")), field(t("mail_name"), name),
+                field(t("mail_host"), host), field(t("mail_folder"), folder));
+    body.append(grid);
+    const data = () => ({id: a.id, name: name.value, user: user.value, password: pass.value, host: host.value, folder: folder.value});
+    const save = async () => { const r = await api("/api/mail-account-save", data()); openEd.delete(key); a.id = r.account.id; openEd.add("a:" + a.id); pass.value = ""; };
+    const actions = [[t("save"), "primary", save], [t("mail_test"), "", async () => { await save(); return (await api("/api/mail-account-test", {id: a.id})).message; }]];
+    if (!isNew) actions.push([t("del"), "danger", async () => { if (!confirm(t("mail_del_box"))) return false; await api("/api/mail-account-delete", {id: a.id}); openEd.delete(key); }]);
+    editorButtons(body, actions);
+  });
 }
-function ruleEditor(r, isNew) {
+function ruleSummary(r, chats) {
+  const box = state.mail.accounts.find(a => a.id === r.account), where = chats.find(c => c.chat_id === r.chat), want = [];
+  if ((r.senders || []).length) want.push(t("r_from", r.senders.join(" / ")));
+  if ((r.subjects || []).length) want.push(t("r_subj", r.subjects.join(" / ")));
+  let what = want.length ? want.join(r.match === "any" ? t("r_or") : t("r_and")) : t("r_all");
+  if ((r.exclude || []).length) what += " · " + t("r_not", r.exclude.join(" / "));
+  return (box ? box.name || box.user : t("rule_anybox")) + " · " + what + " → " + (where ? where.name : t("rule_nowhere")) + " · " +
+         (r.mode === "digest" ? t("rule_sum_digest", r.time) : t("rule_sum_each"));
+}
+function ruleEditor(r, isNew, index, total) {
+  const key = "r:" + (r.id || "new");
+  if (isNew) openEd.add(key);
   const chats = state.chats.filter(c => c.mode !== "off");
-  const where = chats.find(c => c.chat_id === r.chat);
-  const meta = isNew ? "" : (r.mode === "digest" ? t("rule_sum_digest", r.time) : t("rule_sum_each")) + " → " + (where ? where.name : t("rule_nowhere")) + (r.queued ? " · " + t("rule_waiting", r.queued) : "");
-  const [d, body] = editorShell(isNew ? t("rule_new") : r.name, meta, isNew);
-  const name = inputOf("text", r.name, "Riverside");
-  const box = selectOf([["", t("rule_anybox")]].concat(state.mail.accounts.map(a => [a.id, a.name || a.user])), r.account);
-  const senders = inputOf("text", (r.senders || []).join(", "), "@school.org, news@example.com");
-  const subjects = inputOf("text", (r.subjects || []).join(", "), "Riverside");
-  const match = selectOf([["all", t("rule_all")], ["any", t("rule_any")]], r.match || "all");
-  const exclude = inputOf("text", (r.exclude || []).join(", "), t("rule_exclude_ph"));
-  const matchField = field(t("rule_match"), match);
-  const chat = selectOf([["", t("mail_none")]].concat(chats.map(c => [c.chat_id, c.name + " · " + c.channel])), r.chat);
-  const mode = selectOf([["each", t("rule_each")], ["digest", t("rule_digest")]], r.mode);
-  const time = inputOf("time", r.time || "07:00");
-  const style = selectOf([["action", t("rule_action")], ["news", t("rule_news")]], r.style);
-  const lang = inputOf("text", r.language, t("rule_lang_ph"));
-  const remind = el("input"); remind.type = "checkbox"; remind.checked = r.reminders !== false;
-  const remindRow = el("label", "check"); remindRow.append(remind, el("span", "", t("rule_remind")));
-  const timeField = field(t("rule_time"), time);
-  const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
-  // The both/either choice only means something when both boxes are filled in; it appears then.
-  const sync = () => { matchField.classList.toggle("hide", !(list(senders.value).length && list(subjects.value).length));
-    timeField.classList.toggle("hide", mode.value !== "digest"); remindRow.classList.toggle("hide", style.value !== "action" || mode.value !== "each"); };
-  mode.addEventListener("change", sync); style.addEventListener("change", sync);
-  senders.addEventListener("input", sync); subjects.addEventListener("input", sync);
-  const grid = el("div", "two");
-  grid.append(field(t("mail_name"), name), field(t("rule_box"), box), field(t("rule_senders"), senders), field(t("rule_subjects"), subjects),
-              matchField, field(t("rule_exclude"), exclude), field(t("rule_chat"), chat), field(t("rule_mode"), mode), field(t("rule_style"), style), timeField, field(t("rule_lang"), lang));
-  body.append(grid, remindRow); sync();
-  const data = () => ({id: r.id, name: name.value, account: box.value, senders: list(senders.value), subjects: list(subjects.value), match: match.value, exclude: list(exclude.value), chat: chat.value,
-                       mode: mode.value, time: time.value || "07:00", style: style.value, reminders: remind.checked, language: lang.value});
-  const save = async () => { const out = await api("/api/mail-rule-save", data()); r.id = out.rule.id; };
-  const actions = [[t("save"), "primary", save]];
-  if (!isNew && r.mode === "digest") actions.push([t("rule_now"), "", async () => (await api("/api/mail-digest-now", {id: r.id})).message]);
-  if (!isNew) actions.push([t("del"), "danger", async () => { if (!confirm(t("mail_del_rule"))) return "\u200b"; await api("/api/mail-rule-delete", {id: r.id}); }]);
-  editorButtons(body, actions);
-  return d;
+  const extras = [];
+  if (!isNew) {
+    const q = el("span", "pill info" + (r.queued ? "" : " hide"), t("rule_waiting", r.queued)); q.dataset.queue = r.id; extras.push(q);
+    for (const [step, label, d] of [[-1, t("up"), "M6 14l6-6 6 6"], [1, t("down"), "M6 10l6 6 6-6"]]) {
+      const b = btn("icon", null, async () => { try { await api("/api/mail-rule-move", {id: r.id, step}); mailSig = ""; openEd.clear(); } catch (e) { oops(e); } refresh(); });
+      b.append(svg(d)); b.setAttribute("aria-label", label); b.title = label; b.disabled = step < 0 ? index === 0 : index === total - 1; extras.push(b);
+    }
+  }
+  return edRow(key, el("span", "num", isNew ? "+" : String(index + 1)), isNew ? t("rule_new") : r.name, isNew ? "" : ruleSummary(r, chats), false, extras, body => {
+    const name = inputOf("text", r.name, "Riverside");
+    const box = selectOf([["", t("rule_anybox")]].concat(state.mail.accounts.map(a => [a.id, a.name || a.user])), r.account);
+    const senders = inputOf("text", (r.senders || []).join(", "), "@school.org, news@example.com");
+    const subjects = inputOf("text", (r.subjects || []).join(", "), "Riverside");
+    const match = selectOf([["all", t("rule_all")], ["any", t("rule_any")]], r.match || "all");
+    const exclude = inputOf("text", (r.exclude || []).join(", "), t("rule_exclude_ph"));
+    const matchField = field(t("rule_match"), match);
+    const chat = selectOf([["", t("mail_none")]].concat(chats.map(c => [c.chat_id, c.name + " · " + c.channel])), r.chat);
+    const mode = selectOf([["each", t("rule_each")], ["digest", t("rule_digest")]], r.mode);
+    const time = inputOf("time", r.time || "07:00");
+    const style = selectOf([["action", t("rule_action")], ["news", t("rule_news")]], r.style);
+    const lng = inputOf("text", r.language, t("rule_lang_ph"));
+    const remind = el("input"); remind.type = "checkbox"; remind.checked = r.reminders !== false;
+    const remindRow = el("label", "check"); remindRow.append(remind, el("span", "", t("rule_remind")));
+    const timeField = field(t("rule_time"), time);
+    const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
+    // The both/either choice only means something when both boxes are filled in; it appears then.
+    const sync = () => { matchField.classList.toggle("hide", !(list(senders.value).length && list(subjects.value).length));
+      timeField.classList.toggle("hide", mode.value !== "digest"); remindRow.classList.toggle("hide", style.value !== "action" || mode.value !== "each"); };
+    mode.addEventListener("change", sync); style.addEventListener("change", sync);
+    senders.addEventListener("input", sync); subjects.addEventListener("input", sync);
+    const grid = el("div", "two");
+    grid.append(field(t("mail_name"), name), field(t("rule_box"), box), field(t("rule_senders"), senders), field(t("rule_subjects"), subjects),
+                matchField, field(t("rule_exclude"), exclude), field(t("rule_chat"), chat), field(t("rule_mode"), mode), field(t("rule_style"), style), timeField, field(t("rule_lang"), lng));
+    body.append(grid, remindRow); sync();
+    const data = () => ({id: r.id, name: name.value, account: box.value, senders: list(senders.value), subjects: list(subjects.value), match: match.value, exclude: list(exclude.value), chat: chat.value,
+                         mode: mode.value, time: time.value || "07:00", style: style.value, reminders: remind.checked, language: lng.value});
+    const save = async () => { const out = await api("/api/mail-rule-save", data()); openEd.delete(key); r.id = out.rule.id; openEd.add("r:" + r.id); };
+    const actions = [[t("save"), "primary", save]];
+    if (!isNew && r.mode === "digest") actions.push([t("rule_now"), "", async () => (await api("/api/mail-digest-now", {id: r.id})).message]);
+    if (!isNew) actions.push([t("del"), "danger", async () => { if (!confirm(t("mail_del_rule"))) return false; await api("/api/mail-rule-delete", {id: r.id}); openEd.delete(key); }]);
+    editorButtons(body, actions);
+  });
 }
 let mailSig = "";
 function drawMail(s) {
-  // Redraw only when something really changed, so an editor that is open is not reset under the user's hands.
-  const sig = lang + JSON.stringify([s.mail.accounts.map(a => [a.id, a.name, a.user, a.host, a.folder, a.has_password, a.error]),
+  for (const r of s.mail.rules) {   // the waiting counts move on their own; keep them fresh without rebuilding forms
+    const q = document.querySelector('[data-queue="' + r.id + '"]');
+    if (q) { q.textContent = t("rule_waiting", r.queued); q.classList.toggle("hide", !r.queued); }
+  }
+  // Redraw only when something really changed, so a form that is open is not reset under the user's hands.
+  const sig = lang + JSON.stringify([s.mail.accounts.map(a => [a.id, a.name, a.user, a.host, a.folder, a.has_password, a.error, !!a.checked]),
                                      s.mail.rules.map(r => ({...r, queued: 0})), s.chats.filter(c => c.mode !== "off").map(c => c.chat_id)]);
   if (sig === mailSig) return;
-  if (mailSig && document.querySelector("#c-mail details[open]")) return;   // someone is editing; wait
+  if (mailSig && openEd.size) return;   // someone is editing; wait
   mailSig = sig;
-  $("mail-accounts").replaceChildren(...s.mail.accounts.map(a => accountEditor(a, false)));
-  $("mail-rules").replaceChildren(...s.mail.rules.map(r => ruleEditor(r, false)));
+  $("mail-accounts").replaceChildren(...(s.mail.accounts.length ? s.mail.accounts.map(a => accountEditor(a, false)) : [el("div", "empty", t("no_boxes"))]));
+  $("mail-rules").replaceChildren(...(s.mail.rules.length ? s.mail.rules.map((r, i) => ruleEditor(r, false, i, s.mail.rules.length)) : [el("div", "empty", t("no_rules"))]));
+}
+function addEditor(boxId, node) {
+  const box = $(boxId); if (box.querySelector(".empty")) box.replaceChildren();
+  if (openEd.has(node.dataset.key)) return;
+  box.append(node); node.scrollIntoView({block: "center"});
 }
 
-const openSessions = new Set();
+// --- sessions: pick one on the left, read it on the right ---
+function sessionName(s, x) { return s.chats.filter(c => c.session === x.id).map(c => c.name).join(", ") || t("sess", x.id); }
 function drawSessions(s) {
-  const box = $("sessions");
-  const ids = s.sessions.map(x => x.id).join(",");
-  if (box.dataset.ids === ids + lang) return;  // keep expanded panels as they are
-  box.dataset.ids = ids + lang; box.replaceChildren();
-  if (!s.sessions.length) box.append(el("p", "note", t("none")));
-  for (const x of s.sessions) {
-    const d = el("details"); const sum = el("summary", "", t("sess", x.id) + " ");
-    const names = s.chats.filter(c => c.session === x.id).map(c => c.name).join(", ");
-    sum.append(el("small", "", (names ? names + " · " : "") + t("sess_meta", x.messages, x.memories, x.tasks, x.last)));
-    const body = el("div"); d.append(sum, body);
-    d.addEventListener("toggle", () => { if (d.open) { openSessions.add(x.id); loadSession(x.id, body); } else openSessions.delete(x.id); });
-    if (openSessions.has(x.id)) d.open = true;
-    box.append(d);
-  }
+  if (page !== "sessions") return;
+  if (!s.sessions.some(x => x.id === selSession)) selSession = s.sessions.length ? s.sessions[0].id : null;
+  $("sess-list").replaceChildren(...(s.sessions.length ? s.sessions.map(x => {
+    const b = btn(x.id === selSession ? "on" : "", null, () => { selSession = x.id; drawSessions(state); });
+    b.setAttribute("aria-pressed", x.id === selSession);
+    b.append(el("b", "", sessionName(s, x)), el("small", "", t("sess_n", x.messages, (x.last || "").slice(5, 16)))); return b;
+  }) : [el("div", "empty", t("no_sessions"))]));
+  const views = [["talk", t("s_talk")], ["memories", t("h_mem")], ["tasks", t("h_tasks")], ["topics", t("h_topics")]];
+  $("sess-views").replaceChildren(...views.map(([v, label]) => {
+    const b = btn(v === sessView ? "on" : "", label, () => { sessView = v; drawSessions(state); });
+    b.setAttribute("aria-pressed", v === sessView); return b;
+  }));
+  const cur = s.sessions.find(x => x.id === selSession);
+  if (!cur) { sessData = null; $("sess-body").replaceChildren(el("div", "empty", t("no_sessions"))); return; }
+  const stamp = [cur.id, cur.messages, cur.memories, cur.tasks].join(":");
+  if (sessData && sessStamp === stamp) { drawSessionBody(); return; }
+  if (!sessData || sessData.id !== cur.id) $("sess-body").replaceChildren(el("div", "empty", t("loading")));
+  api("/api/session?id=" + cur.id).then(d => { sessData = d; sessStamp = stamp; if (selSession === d.id) drawSessionBody(); })
+    .catch(e => $("sess-body").replaceChildren(el("p", "msg bad", t("err", nice(e.message)))));
 }
-async function loadSession(id, body) {
-  body.replaceChildren(el("p", "note", t("loading")));
-  let d; try { d = await api("/api/session?id=" + id); } catch (e) { body.replaceChildren(el("p", "msg bad", t("err", e.message))); return; }
-  body.replaceChildren();
-  const section = (title, items, draw) => { body.append(el("div", "sub-h", title)); if (!items.length) body.append(el("p", "note", t("none"))); items.forEach(draw); };
-  const removable = (text, action, payload) => {
-    const line = el("div", "line"); const b = el("button", "danger", t("del")); b.type = "button";
-    b.addEventListener("click", async () => { b.disabled = true; try { await api(action, payload); } catch (e) { alert(t("err", e.message)); } loadSession(id, body); refresh(); });
-    line.append(el("div", "t", text), b); body.append(line);
+function drawSessionBody() {
+  const d = sessData, body = $("sess-body"), q = $("sess-q").value.trim().toLowerCase(), hit = text => !q || text.toLowerCase().includes(q);
+  const removable = (text, meta, action, payload) => {
+    const line = el("div", "line"), tx = el("div", "t", text); tx.append(el("small", "", meta));
+    line.append(tx, btn("danger", t("del"), async e => { e.target.disabled = true; try { await api(action, payload); toast(t("saved")); } catch (err) { oops(err); } sessStamp = ""; refresh(); }));
+    return line;
   };
-  section(t("h_mem"), d.memories, m => removable(m.text + "  — " + m.author + ", " + m.date, "/api/memory-delete", {session: id, id: m.id}));
-  section(t("h_tasks"), d.tasks, k => removable((k.cron ? "↻ " + k.cron + " · " : "") + k.next + " — " + k.prompt, "/api/task-delete", {session: id, id: k.id}));
-  if (d.topics.length) section(t("h_topics"), d.topics, p => { const l = el("div", "line"); l.append(el("div", "t", p.name + " (" + p.messages + ")" + (p.summary ? "\n" + p.summary : ""))); body.append(l); });
-  section(t("h_msgs"), d.messages, m => { const b = el("div", "bubble" + (m.role === "assistant" ? " a" : "")); b.append(el("small", "", m.who + " · " + m.time + (m.topic ? " · #" + m.topic : "")), document.createTextNode(m.text)); body.append(b); });
+  let rows;
+  if (sessView === "talk") {
+    rows = d.messages.filter(m => hit(m.text)).map(m => { const b = el("div", "bubble" + (m.role === "assistant" ? " a" : ""));
+      b.append(el("small", "", m.who + " · " + m.time + (m.topic ? " · #" + m.topic : "")), document.createTextNode(m.text)); return b; });
+    if (rows.length) { const wrap = el("div", "bubbles"); wrap.append(...rows); rows = [wrap]; }
+  } else if (sessView === "memories") {
+    rows = d.memories.filter(m => hit(m.text)).map(m => removable(m.text, m.author + " · " + m.date, "/api/memory-delete", {session: d.id, id: m.id}));
+  } else if (sessView === "tasks") {
+    rows = d.tasks.filter(k => hit(k.prompt)).map(k => removable(k.prompt, (k.cron ? "↻ " + k.cron + " · " : "") + k.next, "/api/task-delete", {session: d.id, id: k.id}));
+  } else {
+    rows = d.topics.filter(p => hit(p.name + p.summary)).map(p => { const l = el("div", "line"), tx = el("div", "t", p.name + " (" + p.messages + ")");
+      if (p.summary) tx.append(el("small", "", p.summary)); l.append(tx); return l; });
+  }
+  body.replaceChildren(...(rows.length ? rows : [el("div", "empty", q ? t("no_match") : t("none"))]));
 }
 
 async function refresh() {
   try { state = await api("/api/state"); } catch (e) { return; }
   if (!formsLoaded) { fillForms(state); formsLoaded = true; }
-  drawSteps(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state); drawChats(state); drawMail(state); drawMeta(state); drawSessions(state);
+  drawOverview(state); drawNav(); drawInstSwitch(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state);
+  drawChats(state); drawMail(state); drawModel(state); drawSessions(state);
 }
 
-$("lang").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; mailSig = ""; refresh(); });
+document.querySelectorAll("#lang button").forEach(b => b.addEventListener("click", () => {
+  lang = b.dataset.l; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; lastWxQr = ""; mailSig = ""; openEd.clear(); go(page); refresh();
+}));
+window.addEventListener("hashchange", () => go(location.hash.slice(1)));
+$("inst").addEventListener("change", e => { location.href = location.protocol + "//" + location.hostname + ":" + e.target.value + "/"; });
+$("sess-q").addEventListener("input", () => { if (sessData) drawSessionBody(); });
 $("chats-more").addEventListener("click", () => { showAllChats = !showAllChats; if (state) drawChats(state); });
-$("wa-unlink").addEventListener("click", async () => { if (!confirm(t("unlink_confirm"))) return; try { await api("/api/unlink", {}); } catch (e) { alert(t("err", e.message)); } refresh(); });
-$("wa-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"whatsapp.enabled": e.target.checked}}); } catch (err) { alert(t("err", err.message)); } refresh(); });
-$("tg-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"telegram.enabled": e.target.checked}}); } catch (err) { alert(t("err", err.message)); } refresh(); });
+$("mail-add-account").addEventListener("click", () => { if (!openEd.has("a:new")) addEditor("mail-accounts", accountEditor({host: "imap.gmail.com", folder: "INBOX"}, true)); });
+$("mail-add-rule").addEventListener("click", () => { if (!openEd.has("r:new")) addEditor("mail-rules", ruleEditor({mode: "each", style: "action", time: "07:00", reminders: true, senders: [], subjects: []}, true)); });
+$("wa-unlink").addEventListener("click", async () => { if (!confirm(t("unlink_confirm"))) return; try { await api("/api/unlink", {}); } catch (e) { oops(e); } refresh(); });
+$("wa-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"whatsapp.enabled": e.target.checked}}); } catch (err) { oops(err); } refresh(); });
+$("tg-on").addEventListener("change", async e => { try { await api("/api/settings", {changes: {"telegram.enabled": e.target.checked}}); } catch (err) { oops(err); } refresh(); });
 $("tg-save").addEventListener("click", e => run(e.target, "tg-msg", async () => {
   await api("/api/settings", {changes: {"telegram.token": $("tg-token").value.trim(), "telegram.enabled": true}});
   formsLoaded = false;
 }));
-const post = async (path, body) => { try { await api(path, body); } catch (err) { alert(t("err", err.message)); } refresh(); };
 $("wx-on").addEventListener("change", e => post("/api/settings", {changes: {"wechat.enabled": e.target.checked}}));
 $("wx-login").addEventListener("click", () => post("/api/wechat-login", {}));
 $("wx-code-btn").addEventListener("click", () => { post("/api/wechat-code", {code: $("wx-code").value}); $("wx-code").value = ""; });
@@ -798,10 +1145,8 @@ $("model-save").addEventListener("click", e => {
   if (level === "full" && currentLevel(state.settings) !== "full" && !confirm(t("full_confirm"))) return;
   run(e.target, "model-msg", async () => { await api("/api/settings", {changes: {backend: $("backend").value, "claude.model": $("model-claude").value.trim(), "codex.model": $("model-codex").value.trim(), ...LEVELS[level]}}); });
 });
-$("model-test").addEventListener("click", e => { say("model-msg", t("testing"), true); run(e.target, "model-msg", async () => (await api("/api/model-test", {})).message); });
+$("model-test").addEventListener("click", e => { say("test-msg", t("testing"), true); run(e.target, "test-msg", async () => (await api("/api/model-test", {})).message); });
 $("mail-on").addEventListener("change", e => post("/api/settings", {changes: {"mail.enabled": e.target.checked}}));
-$("mail-add-account").addEventListener("click", () => { $("mail-accounts").append(accountEditor({host: "imap.gmail.com", folder: "INBOX"}, true)); });
-$("mail-add-rule").addEventListener("click", () => { $("mail-rules").append(ruleEditor({mode: "each", style: "action", time: "07:00", reminders: true, senders: [], subjects: []}, true)); });
 $("gen-save").addEventListener("click", e => run(e.target, "gen-msg", async () => {
   await api("/api/settings", {changes: {trigger: $("trigger").value, reply_prefix: $("prefix").value, timezone: $("tz").value, auto_new_hours: Number($("idle").value || 0)}});
   formsLoaded = false;
@@ -818,11 +1163,12 @@ $("inst-add").addEventListener("click", async e => {
     out.append(a, copy);
     if (r.service === "process") out.append(el("p", "hint", t("inst_noservice")));
     $("inst-name").value = "";
-  } catch (err) { say("inst-msg", t("err", err.message), false); }
+  } catch (err) { say("inst-msg", t("err", nice(err.message)), false); }
   b.disabled = false; refresh();
 });
 
 staticText();
+go(page);
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 </script>

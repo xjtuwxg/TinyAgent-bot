@@ -19,6 +19,7 @@ import secrets
 import subprocess
 import threading
 import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
@@ -126,10 +127,21 @@ class Hub:
             "mail": mail_state,
             "instances": [{k: i[k] for k in ("name", "port", "running", "current")}
                           for i in instances.list_instances(cfg.home)],
+            "overview": self.overview(),
             "chats": self.chats(),
             "sessions": [dict(r) | {"last": fmt_time(r["last_ts"], cfg.tz) if r["last_ts"] else ""}
                          for r in self.store.conversations() if r["messages"]],
         }
+
+    def overview(self) -> dict:
+        cfg, store = self.cfg, self.store
+        midnight = datetime.now(cfg.tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        tasks = []
+        for task in store.upcoming_tasks():
+            where = ", ".join(c["name"] or c["chat_id"] for c in store.chats_of(task["conv_id"]))
+            tasks.append({"prompt": task["prompt"][:160], "next": fmt_time(task["next_run"], cfg.tz)[5:16],
+                          "cron": task["cron"], "session": task["conv_id"], "where": where})
+        return store.totals(midnight) | {"tasks": tasks}
 
     def chats(self) -> list[dict]:
         """Every place the agent could work: chats the channels know of, plus those already set up."""
@@ -215,6 +227,8 @@ class Hub:
                     if chat is None or not chat["enabled"]:
                         raise ValueError("switch that chat on first")
                 return {"rule": book.save_rule(body)}
+            elif action == "mail-rule-move":
+                book.move_rule(str(body.get("id", "")), int(body.get("step", 0)))
             elif action == "mail-rule-delete":
                 book.delete_rule(str(body.get("id", "")))
             elif action == "mail-digest-now":
@@ -288,6 +302,9 @@ class _Quiet:
 
 def make_handler(hub: Hub, tok: str):
     page = files("tinyagent").joinpath("ui.html").read_bytes()
+    # Browsers share cookies between ports of one host, so each agent on a machine
+    # needs its own cookie name or opening one page would sign the other out.
+    cookie = f"{COOKIE}_{hub.cfg.web.port}"
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "tinyagent"
@@ -314,7 +331,7 @@ def make_handler(hub: Hub, tok: str):
         def _authed(self) -> bool:
             for part in self.headers.get("Cookie", "").split(";"):
                 name, _, value = part.strip().partition("=")
-                if name == COOKIE and hmac.compare_digest(value, tok):
+                if name in (cookie, COOKIE) and hmac.compare_digest(value, tok):
                     return True
             return False
 
@@ -326,7 +343,7 @@ def make_handler(hub: Hub, tok: str):
                     # Trade the token in the address for a cookie and drop it from the URL.
                     self._send(303, b"", "text/plain", {
                         "Location": "/",
-                        "Set-Cookie": f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"})
+                        "Set-Cookie": f"{cookie}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"})
                 else:
                     self._send(403, b"Wrong token. Run `tinyagent web` for the current address.\n", "text/plain")
                 return

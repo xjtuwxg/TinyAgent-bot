@@ -89,6 +89,10 @@ While tinyagent runs it serves a small web page where you link WhatsApp by scann
 switch chats on and off, set what the model may do, configure email, and look at what it
 remembers. No config file or chat command needed.
 
+It opens on an overview that shows what is working and puts anything that needs you at the
+top with a button to the page that fixes it; chats, email, channels, the model, and sessions
+with their memories each have a page of their own. English and Chinese; works on a phone.
+
 ```bash
 tinyagent web        # prints the address, with a private access token
 ```

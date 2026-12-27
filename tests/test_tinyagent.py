@@ -1242,3 +1242,35 @@ def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)
     assert all(len(p) <= 3500 for p in parts) and "".join(parts).count("line") == 2000
+
+
+def test_web_overview_rule_order_and_own_cookie(ui, env):
+    import urllib.request
+    from tinyagent import web
+    call, cfg, store, tok, base = ui
+    conv = store.enable_chat("123@g.us", "trigger", "Family")["conv_id"]
+    store.add_message(conv, "user", "Ann", "hi", "123@g.us")
+    store.add_message(conv, "assistant", "tinyagent", "hello", "123@g.us")
+    store.add_memory(conv, "Ann", "likes tea")
+    store.add_task(conv, "Ann", "agent", "water the plants", "", time.time() + 3600)
+    over = call("/api/state")[1]["overview"]
+    assert (over["sent_today"], over["sessions_today"], over["memories"]) == (1, 1, 1)
+    assert over["tasks"][0]["prompt"] == "water the plants" and over["tasks"][0]["where"] == "Family"
+
+    # Two agents on one machine share a host, so each page keeps its own cookie.
+    req = urllib.request.Request(base + "/api/state", headers={"Cookie": f"{web.COOKIE}_{cfg.web.port}={tok}"})
+    assert urllib.request.urlopen(req).status == 200
+
+
+def test_mail_rules_can_be_reordered(env):
+    from tinyagent.mail import MailBook
+    cfg, store, app, sent = env
+    book = MailBook(cfg, store)
+    ids = [book.save_rule({"name": n})["id"] for n in ("a", "b", "c")]
+    book.move_rule(ids[2], -1)
+    book.move_rule(ids[0], -1)                      # already first: stays
+    assert [r["name"] for r in MailBook(cfg, store).rules] == ["a", "c", "b"]
+    book.move_rule(ids[0], 1)
+    assert [r["name"] for r in book.rules] == ["c", "a", "b"]
+    with pytest.raises(ValueError):
+        book.move_rule("nope", 1)
