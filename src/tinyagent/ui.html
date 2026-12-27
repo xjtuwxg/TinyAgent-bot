@@ -80,8 +80,16 @@
   .steps b { display: block; }
   .steps span { color: var(--muted); font-size: 14px; }
   label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
+  .li-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .li-form input[type] { width: auto; margin: 0; } .li-form #li-title { flex: 1 1 240px; } .li-form #li-who { flex: 0 1 150px; }
+  .li-g { margin: 18px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); } .li-g:first-child { margin-top: 0; } .li-g.bad { color: var(--bad-text); }
+  .li { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+  .li input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--brand); }
+  .li .t { flex: 1; min-width: 0; overflow-wrap: anywhere; } .li .t small { display: block; color: var(--muted); font-size: 13px; }
+  .li.done .t { color: var(--muted); text-decoration: line-through; } .li.done .t small { text-decoration: none; }
+  .li button { min-height: 32px; padding: 0 10px; font-size: 13px; }
   .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin: 3px 0 0; }
-  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], input[type=search], select {
+  input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], input[type=date], input[type=search], select {
     width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--field-line); border-radius: 10px;
     background: var(--field); color: var(--ink); font: inherit; }
   input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
@@ -360,6 +368,22 @@
     </section>
   </div>
 
+  <div class="page hide" id="p-list">
+    <section class="card">
+      <h2 id="li-head"></h2>
+      <div class="li-form">
+        <input type="text" id="li-title" maxlength="200">
+        <input type="date" id="li-date">
+        <input type="time" id="li-time">
+        <input type="text" id="li-who" maxlength="60">
+        <button class="primary" type="button" id="li-save"></button>
+        <button class="hide" type="button" id="li-cancel" data-t="li_cancel"></button>
+      </div>
+      <p class="hint" data-t="li_hint"></p>
+    </section>
+    <section class="card"><div id="li-body"></div></section>
+  </div>
+
   <div class="page hide" id="p-sessions">
     <div class="sess">
       <section class="card sess-list" id="sess-list"></section>
@@ -461,7 +485,7 @@ const T = {
     rule_match: "Sender and subject", rule_all: "Sender AND subject must match", rule_any: "Sender OR subject is enough", rule_exclude: "…but not if the subject contains", rule_exclude_ph: "sale, Riverside CA",
     rule_chat: "Send to", mail_none: "— choose a chat —", rule_mode: "How", rule_each: "Each email, as it arrives", rule_digest: "One digest a day",
     rule_time: "Digest time", rule_style: "Written as", rule_action: "What needs doing (school, bills, appointments)", rule_news: "A news briefing",
-    rule_remind: "Create reminders for deadlines and events", rule_lang: "Language", rule_lang_ph: "same as the email",
+    rule_remind: "Create reminders and list entries for deadlines and events", rule_lang: "Language", rule_lang_ph: "same as the email",
     rule_now: "Send digest now", rule_sum_each: "each email", rule_sum_digest: "daily at {0}", rule_nowhere: "no chat yet", rule_waiting: "{0} waiting",
     gen_title: "General", trigger: "Word that calls the agent in groups", trigger_hint: "In chats set to “when mentioned”.",
     prefix: "Start of every reply", prefix_hint: "Tells its messages apart from yours.", tz: "Time zone", idle: "Start fresh after hours of silence", idle_hint: "0 = never.",
@@ -473,6 +497,12 @@ const T = {
     inst_made: "Started “{0}”. Open its settings page to link an account — give this link to its owner and keep it private. It is shown only once; later, run  tinyagent -i {0} web  on the machine.", inst_open: "Open its settings page", inst_copy: "Copy link", inst_copied: "Copied",
     inst_noservice: "No service manager was found, so it will not restart by itself after a reboot.",
     foot: "tinyagent {0} · data in ~/.tinyagent", err: "Something went wrong: {0}",
+    nav_list: "List", sub_list: "Events and things to do — one list for every chat",
+    li_new: "Add to the list", li_editing: "Change the entry", li_title_ph: "What, e.g. hand in the trip form", li_who_ph: "Who (optional)", li_date: "Date", li_time: "Time",
+    li_add: "Add", li_cancel: "Cancel", li_edit: "Edit", li_mail: "from an email", li_tick: "Done: {0}",
+    li_hint: "The agent reads and changes this list from any chat — “what is on this week?”, “the form is handed in”. Email summaries put dated things here too.",
+    li_empty: "Nothing on the list yet. Add something above, or tell the agent in a chat: “put the dentist on the list for Friday”.",
+    g_overdue: "Overdue", g_today: "Today", g_week: "Next 7 days", g_later: "Later", g_nodate: "No date", g_done: "Done in the last two weeks",
     nav_overview: "Overview", nav_chats: "Chats", nav_mail: "Email", nav_channels: "Channels", nav_model: "Model", nav_sessions: "Sessions & memory", nav_settings: "Settings",
     sub_overview: "What is working and what needs you", sub_chats: "Where the agent answers, and how", sub_mail: "Mailboxes, rules and daily digests",
     sub_channels: "Connect WhatsApp, Telegram and WeChat", sub_model: "Which subscription answers, and what it may do", sub_sessions: "Conversations, memories and reminders", sub_settings: "General options and agents for other people",
@@ -549,7 +579,7 @@ const T = {
     rule_match: "发件人与标题的关系", rule_all: "发件人和标题同时满足", rule_any: "发件人或标题满足任一", rule_exclude: "……但标题不含", rule_exclude_ph: "促销, Riverside CA",
     rule_chat: "发送到", mail_none: "— 选择一个聊天 —", rule_mode: "方式", rule_each: "每封邮件，收到就发", rule_digest: "每天汇总一次",
     rule_time: "汇总时间", rule_style: "写成", rule_action: "需要做什么（学校、账单、预约）", rule_news: "新闻简报",
-    rule_remind: "为截止日期和活动自动建提醒", rule_lang: "语言", rule_lang_ph: "与邮件相同",
+    rule_remind: "为截止日期和活动自动建提醒，并加入事项清单", rule_lang: "语言", rule_lang_ph: "与邮件相同",
     rule_now: "立即发送汇总", rule_sum_each: "逐封", rule_sum_digest: "每天 {0}", rule_nowhere: "尚未选择聊天", rule_waiting: "{0} 封待发",
     gen_title: "通用", trigger: "在群里呼叫它的词", trigger_hint: "用于设为“被提到时”的聊天。",
     prefix: "每条回复的开头", prefix_hint: "用来区分它的消息和你的消息。", tz: "时区", idle: "沉默多少小时后开启新上下文", idle_hint: "0 表示从不。",
@@ -561,6 +591,12 @@ const T = {
     inst_made: "已启动“{0}”。打开它的设置页面去关联账号——把这个链接交给它的主人，并注意保密。链接只显示这一次；以后需要在机器上运行  tinyagent -i {0} web  获取。", inst_open: "打开它的设置页面", inst_copy: "复制链接", inst_copied: "已复制",
     inst_noservice: "没有找到服务管理器，所以重启机器后它不会自动恢复。",
     foot: "tinyagent {0} · 数据在 ~/.tinyagent", err: "出错了：{0}",
+    nav_list: "事项清单", sub_list: "活动和待办，所有聊天共用一份",
+    li_new: "添加事项", li_editing: "修改事项", li_title_ph: "事项，例如：交春游回执", li_who_ph: "谁的（可不填）", li_date: "日期", li_time: "时间",
+    li_add: "添加", li_cancel: "取消", li_edit: "修改", li_mail: "来自邮件", li_tick: "完成：{0}",
+    li_hint: "agent 在任何聊天里都能查看和修改这份清单，例如“这周有什么事”“回执交了”。邮件摘要里带日期的事情也会自动加进来。",
+    li_empty: "清单还是空的。在上面添加，或者在聊天里告诉 agent：“周五看牙医，记到清单里”。",
+    g_overdue: "已过期", g_today: "今天", g_week: "未来 7 天", g_later: "以后", g_nodate: "没有日期", g_done: "最近两周已完成",
     nav_overview: "总览", nav_chats: "聊天", nav_mail: "邮件", nav_channels: "渠道", nav_model: "模型与权限", nav_sessions: "会话与记忆", nav_settings: "设置",
     sub_overview: "哪里正常，哪里需要你处理", sub_chats: "它在哪些聊天里回复、怎么回复", sub_mail: "邮箱、分发规则和每日汇总",
     sub_channels: "连接 WhatsApp、Telegram 和微信", sub_model: "用哪个订阅回答，以及它能做什么", sub_sessions: "对话记录、记忆和提醒", sub_settings: "通用选项，以及给其他人的 agent",
@@ -596,6 +632,7 @@ function svg(d) {
 const CH = {whatsapp: "WhatsApp", telegram: "Telegram", wechat: "WeChat"};
 const PAGES = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  list: "M4 6l2 2 3-4M4 13l2 2 3-4M12 7h8M12 14h8M5 20h1M12 20h8",
   chats: "M4 5h16v11H9l-5 4z",
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
   channels: "M9 15l6-6M10 6l1-1a4 4 0 0 1 6 6l-1 1M14 18l-1 1a4 4 0 0 1-6-6l1-1",
@@ -668,6 +705,10 @@ function staticText() {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(e.dataset.t); });
   document.querySelectorAll("#lang button").forEach(b => { b.classList.toggle("on", b.dataset.l === lang); b.setAttribute("aria-pressed", b.dataset.l === lang); });
+  $("li-title").placeholder = t("li_title_ph"); $("li-title").setAttribute("aria-label", t("li_title_ph"));
+  $("li-who").placeholder = t("li_who_ph"); $("li-who").setAttribute("aria-label", t("li_who_ph"));
+  $("li-date").setAttribute("aria-label", t("li_date")); $("li-time").setAttribute("aria-label", t("li_time"));
+  liForm();
   $("sess-q").placeholder = t("search"); $("sess-q").setAttribute("aria-label", t("search"));
 }
 
@@ -1066,6 +1107,60 @@ function addEditor(boxId, node) {
 
 // --- sessions: pick one on the left, read it on the right ---
 function sessionName(s, x) { return s.chats.filter(c => c.session === x.id).map(c => c.name).join(", ") || t("sess", x.id); }
+let liEdit = null, liSig = "";
+function liForm(item) {
+  if (item !== undefined) {
+    liEdit = item ? item.id : null;
+    $("li-title").value = item ? item.title : ""; $("li-who").value = item ? item.who : "";
+    $("li-date").value = item ? item.due.slice(0, 10) : ""; $("li-time").value = item ? item.due.slice(11) : "";
+  }
+  $("li-head").textContent = t(liEdit ? "li_editing" : "li_new"); $("li-save").textContent = t(liEdit ? "save" : "li_add");
+  $("li-cancel").classList.toggle("hide", !liEdit);
+}
+function dueLabel(due) {
+  const day = new Date(due.slice(0, 10) + "T00:00").toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", {weekday: "short"});
+  return due.slice(5, 10) + " " + day + (due.length > 10 ? " " + due.slice(11) : "");
+}
+function drawList(s) {
+  const sig = lang + s.today + JSON.stringify(s.items);
+  if (sig === liSig) return;
+  liSig = sig;
+  const end = new Date(s.today + "T00:00"); end.setDate(end.getDate() + 7);
+  const week = end.getFullYear() + "-" + String(end.getMonth() + 1).padStart(2, "0") + "-" + String(end.getDate()).padStart(2, "0");
+  const groups = {overdue: [], today: [], week: [], later: [], nodate: [], done: []};
+  for (const it of s.items) {
+    const d = it.due.slice(0, 10);
+    groups[it.done ? "done" : !d ? "nodate" : d < s.today ? "overdue" : d === s.today ? "today" : d <= week ? "week" : "later"].push(it);
+  }
+  const act = async (path, body) => { try { await api(path, body); } catch (err) { oops(err); } liSig = ""; refresh(); };
+  const out = [];
+  for (const [name, list] of Object.entries(groups)) {
+    if (!list.length) continue;
+    out.push(el("div", "li-g" + (name === "overdue" ? " bad" : ""), t("g_" + name)));
+    for (const it of list) {
+      const row = el("div", "li" + (it.done ? " done" : "")), box = el("input"), tx = el("div", "t", it.title);
+      box.type = "checkbox"; box.checked = it.done; box.setAttribute("aria-label", t("li_tick", it.title));
+      box.addEventListener("change", () => act("/api/item-done", {id: it.id, done: box.checked}));
+      const meta = [it.due ? dueLabel(it.due) : "", it.who, it.source === "email" ? t("li_mail") : ""].filter(Boolean).join(" · ");
+      if (meta) tx.append(el("small", "", meta));
+      row.append(box, tx);
+      if (!it.done) row.append(btn("", t("li_edit"), () => { liForm(it); $("li-title").focus(); window.scrollTo(0, 0); }));
+      row.append(btn("danger", t("del"), () => { if (liEdit === it.id) liForm(null); act("/api/item-delete", {id: it.id}); }));
+      out.push(row);
+    }
+  }
+  $("li-body").replaceChildren(...(out.length ? out : [el("div", "empty", t("li_empty"))]));
+}
+async function saveItem() {
+  const title = $("li-title").value.trim(), date = $("li-date").value, time = $("li-time").value;
+  if (!title) { $("li-title").focus(); return; }
+  try {
+    await api("/api/item-save", {id: liEdit, title, due: date ? date + (time ? "T" + time : "") : "", who: $("li-who").value.trim()});
+    liForm(null); toast(t("saved"));
+  } catch (err) { oops(err); }
+  liSig = ""; refresh();
+}
+
 function drawSessions(s) {
   if (page !== "sessions") return;
   if (!s.sessions.some(x => x.id === selSession)) selSession = s.sessions.length ? s.sessions[0].id : null;
@@ -1114,11 +1209,11 @@ async function refresh() {
   try { state = await api("/api/state"); } catch (e) { return; }
   if (!formsLoaded) { fillForms(state); formsLoaded = true; }
   drawOverview(state); drawNav(); drawInstSwitch(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state);
-  drawChats(state); drawMail(state); drawModel(state); drawSessions(state);
+  drawChats(state); drawMail(state); drawModel(state); drawList(state); drawSessions(state);
 }
 
 document.querySelectorAll("#lang button").forEach(b => b.addEventListener("click", () => {
-  lang = b.dataset.l; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; lastWxQr = ""; mailSig = ""; openEd.clear(); go(page); refresh();
+  lang = b.dataset.l; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; lastWxQr = ""; mailSig = ""; liSig = ""; openEd.clear(); go(page); refresh();
 }));
 window.addEventListener("hashchange", () => go(location.hash.slice(1)));
 $("inst").addEventListener("change", async e => {
@@ -1130,6 +1225,9 @@ $("inst").addEventListener("change", async e => {
   } catch (err) { oops(err); sel.value = sel.dataset.current; }
 });
 $("sess-q").addEventListener("input", () => { if (sessData) drawSessionBody(); });
+$("li-save").addEventListener("click", saveItem);
+$("li-cancel").addEventListener("click", () => liForm(null));
+for (const id of ["li-title", "li-who"]) $(id).addEventListener("keydown", e => { if (e.key === "Enter") saveItem(); });
 $("chats-more").addEventListener("click", () => { showAllChats = !showAllChats; if (state) drawChats(state); });
 $("mail-add-account").addEventListener("click", () => { if (!openEd.has("a:new")) addEditor("mail-accounts", accountEditor({host: "imap.gmail.com", folder: "INBOX"}, true)); });
 $("mail-add-rule").addEventListener("click", () => { if (!openEd.has("r:new")) addEditor("mail-rules", ruleEditor({mode: "each", style: "action", time: "07:00", reminders: true, senders: [], subjects: []}, true)); });

@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 
+from . import __version__
 from .config import Config
-from .schedule import first_run, fmt_time
+from .schedule import clean_due, first_run, fmt_due, fmt_time
 from .store import Store
 
 TOOLS = [
@@ -76,6 +78,54 @@ TOOLS = [
         },
     },
     {
+        "name": "todo_add",
+        "description": "Add an entry to the shared list of dated events and things to do. There is "
+                       "one list for all chats of this agent. `due` is a local date (2027-01-31) or "
+                       "date and time (2027-01-31T09:00); leave it out for something with no date. "
+                       "`who` is the person it concerns, when that is known. An entry does not "
+                       "remind anyone by itself — use task_create as well when a reminder is wanted.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "due": {"type": "string"}, "who": {"type": "string"}},
+            "required": ["title"],
+        },
+    },
+    {
+        "name": "todo_list",
+        "description": "Show the shared list: open entries, soonest first. With done=true, also "
+                       "those ticked off in the last 30 days.",
+        "inputSchema": {"type": "object", "properties": {"done": {"type": "boolean"}}},
+    },
+    {
+        "name": "todo_done",
+        "description": "Tick an entry off by id (undo=true opens it again).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "undo": {"type": "boolean"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "todo_update",
+        "description": "Change an entry's title, date or person by id. Give only what changes; "
+                       "due='' removes the date.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "title": {"type": "string"},
+                           "due": {"type": "string"}, "who": {"type": "string"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "todo_delete",
+        "description": "Remove an entry by id (for mistakes; use todo_done for things that are finished).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
         "name": "history_search",
         "description": "Search older messages of this conversation by substring (the prompt only "
                        "contains the most recent ones).",
@@ -124,11 +174,54 @@ class Tools:
     def t_task_cancel(self, id: int) -> str:
         return f"cancelled task #{id}" if self.store.delete_task(self.conv_id, int(id)) else f"no task #{id}"
 
+    def t_todo_add(self, title: str, due: str = "", who: str = "") -> str:
+        title, due = title.strip(), clean_due(due)
+        if not title:
+            raise ValueError("title is empty")
+        same = self.store.find_item(title, due)
+        if same:
+            return f"already on the list as #{same['id']}"
+        iid = self.store.add_item(title, due, who.strip(), self.actor)
+        return f"added #{iid}: {format_item(self.store.item(iid))}"
+
+    def t_todo_list(self, done: bool = False) -> str:
+        rows = self.store.items(time.time() - 30 * 86400 if done else None)
+        return "\n".join(format_item(r) for r in rows) or "the list is empty"
+
+    def t_todo_done(self, id: int, undo: bool = False) -> str:
+        if not self.store.update_item(int(id), done=None if undo else time.time()):
+            return f"no entry #{id}"
+        return f"{'reopened' if undo else 'ticked off'}: {format_item(self.store.item(int(id)))}"
+
+    def t_todo_update(self, id: int, title: str | None = None, due: str | None = None,
+                      who: str | None = None) -> str:
+        fields = {}
+        if title is not None and title.strip():
+            fields["title"] = title.strip()
+        if due is not None:
+            fields["due"] = clean_due(due)
+        if who is not None:
+            fields["who"] = who.strip()
+        if not self.store.update_item(int(id), **fields):
+            return f"no entry #{id}, or nothing to change"
+        return f"changed: {format_item(self.store.item(int(id)))}"
+
+    def t_todo_delete(self, id: int) -> str:
+        return f"removed entry #{id}" if self.store.delete_item(int(id)) else f"no entry #{id}"
+
     def t_history_search(self, query: str) -> str:
         rows = self.store.search_messages(self.conv_id, query)
         return "\n".join(
             f"[{fmt_time(r['ts'], self.cfg.tz)}] {r['sender'] or r['role']}: {r['text']}" for r in rows
         ) or "nothing found"
+
+
+def format_item(row) -> str:
+    parts = [f"#{row['id']}", "[x]" if row["done"] else "[ ]"]
+    if row["due"]:
+        parts.append(fmt_due(row["due"]))
+    parts.append(row["title"])
+    return " ".join(parts) + (f" — {row['who']}" if row["who"] else "")
 
 
 def format_tasks(store: Store, cfg: Config, conv_id: int) -> str:
@@ -169,7 +262,7 @@ def serve(cfg: Config, conv_id: int, actor: str, stdin=None, stdout=None) -> Non
             reply(msg_id, {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "tinyagent", "version": "0.6.1"},
+                "serverInfo": {"name": "tinyagent", "version": __version__},
             })
         elif method == "ping":
             reply(msg_id, {})

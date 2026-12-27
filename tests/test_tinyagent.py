@@ -508,6 +508,50 @@ def test_mail_each_email_with_reminders(env, monkeypatch):
     assert store.queued_mail(school["id"]) == [] and watcher.deliver() == 0
 
 
+def test_the_list_from_chat_tools(env):
+    cfg, store, app, sent = env
+    tools = Tools(cfg, store, 1, "Xiao")
+    assert tools.call("todo_list", {}) == "the list is empty"
+    assert tools.call("todo_add", {"title": "Buy glue"}).startswith("added #1: #1 [ ] Buy glue")
+    out = tools.call("todo_add", {"title": "Half day", "due": "2027-01-15", "who": "Caroline"})
+    assert "#2 [ ] Fri 2027-01-15 Half day — Caroline" in out
+    assert tools.call("todo_add", {"title": "half day", "due": "2027-01-15"}) == "already on the list as #2"
+    tools.call("todo_add", {"title": "Dentist", "due": "2027-01-12T09:30"})
+    with pytest.raises(ValueError):
+        tools.call("todo_add", {"title": "x", "due": "next friday"})
+    # Soonest first, undated last; another conversation's tools see the same list.
+    other = Tools(cfg, store, 2, "Hao").call("todo_list", {}).splitlines()
+    assert [line.split()[0] for line in other] == ["#3", "#2", "#1"] and "Tue 2027-01-12 09:30 Dentist" in other[0]
+    assert "ticked off" in tools.call("todo_done", {"id": 3})
+    assert "Dentist" not in tools.call("todo_list", {}) and "[x]" in tools.call("todo_list", {"done": True})
+    assert "reopened" in tools.call("todo_done", {"id": 3, "undo": True})
+    assert "Sat 2027-01-16 Half day" in tools.call("todo_update", {"id": 2, "due": "2027-01-16"})
+    assert "Buy glue sticks" in tools.call("todo_update", {"id": 1, "title": "Buy glue sticks"})
+    assert tools.call("todo_delete", {"id": 1}) == "removed entry #1"
+    assert tools.call("todo_delete", {"id": 1}) == "no entry #1" and tools.call("todo_done", {"id": 9}) == "no entry #9"
+
+
+def test_mail_puts_dated_things_on_the_list(env, monkeypatch):
+    from datetime import datetime, timedelta
+    from tinyagent.mail import parse
+    cfg, store, app, sent = env
+    day = lambda n: (datetime.now(cfg.tz) + timedelta(days=n)).strftime("%Y-%m-%d")
+    reply = lambda req: json.dumps({"summary": "Trip on Friday.", "reminders": [], "items": [
+        {"title": "Museum trip", "due": day(3) + "T09:00", "who": "Caroline"},
+        {"title": "Slip and $12 due", "due": day(2)},
+        {"title": "Already over", "due": day(-1)}, {"title": "No date", "due": ""},
+        {"title": "Misread year", "due": day(900)}, {"title": "Garbage", "due": "soon"}, "junk"]})
+    watcher, account, school, news, asked = mail_setup(env, monkeypatch, reply)
+    watcher.enqueue(school, parse(RAW_MAIL))
+    assert watcher.deliver() == 1
+    assert [(r["title"], r["who"], r["source"]) for r in store.items()] == \
+        [("Slip and $12 due", "", "email"), ("Museum trip", "Caroline", "email")]
+    assert sent[-1][1].count("🗓 On the list:") == 2 and "Museum trip — Caroline" in sent[-1][1]
+    watcher.enqueue(school, parse(RAW_MAIL.replace(b"trip-123@", b"trip-124@")))
+    watcher.deliver()                                                   # the school writes again
+    assert len(store.items()) == 2 and "🗓" not in sent[-1][1]
+
+
 def test_mail_daily_digest(env, monkeypatch):
     from tinyagent.mail import parse
     cfg, store, app, sent = env
@@ -536,8 +580,8 @@ def test_mail_daily_digest(env, monkeypatch):
 def test_mail_waits_for_a_chat_and_survives_failures(env, monkeypatch):
     from tinyagent import backends
     from tinyagent.mail import parse, read_reply
-    assert read_reply('Sure:\n{"summary": "x", "reminders": []}\nbye') == ("x", [])
-    assert read_reply("just prose") == ("just prose", [])
+    assert read_reply('Sure:\n{"summary": "x", "reminders": []}\nbye') == ("x", [], [])
+    assert read_reply("just prose") == ("just prose", [], [])
     cfg, store, app, sent = env
     watcher, account, school, news, _ = mail_setup(env, monkeypatch)
     watcher.book.save_rule({"id": school["id"], "chat": ""})          # no chat chosen yet: mail is kept
@@ -1289,6 +1333,28 @@ def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)
     assert all(len(p) <= 3500 for p in parts) and "".join(parts).count("line") == 2000
+
+
+def test_web_list_page(ui):
+    call, cfg, store, tok, base = ui
+    hub_state = lambda: call("/api/state")[1]["items"]
+    assert hub_state() == []
+    call("/api/item-save", {"title": " Swim kit ", "due": "2027-03-03T08:15", "who": "Aster"})
+    call("/api/item-save", {"title": "Renew passport"})
+    assert call("/api/item-save", {"title": "  "})[0] == 400
+    assert call("/api/item-save", {"title": "x", "due": "03/03/2027"})[0] == 400
+    first, second = hub_state()
+    assert first == {"id": 1, "title": "Swim kit", "due": "2027-03-03T08:15", "who": "Aster",
+                     "source": "settings page", "done": False}
+    assert second["title"] == "Renew passport" and second["due"] == ""
+    call("/api/item-save", {"id": 1, "title": "Swim kit and towel", "due": "2027-03-04", "who": ""})
+    call("/api/item-done", {"id": 2, "done": True})
+    items = hub_state()
+    assert (items[0]["title"], items[0]["due"], items[0]["who"]) == ("Swim kit and towel", "2027-03-04", "")
+    assert items[1]["done"] is True                                   # ticked off, still shown for a while
+    call("/api/item-done", {"id": 2, "done": False})
+    call("/api/item-delete", {"id": 1})
+    assert [i["id"] for i in hub_state()] == [2] and len(call("/api/state")[1]["today"]) == 10
 
 
 def test_web_overview_rule_order_and_own_cookie(ui, env):

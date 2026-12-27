@@ -72,6 +72,15 @@ CREATE TABLE IF NOT EXISTS topics (
     created REAL NOT NULL,
     PRIMARY KEY (conv_id, name)
 );
+CREATE TABLE IF NOT EXISTS items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    due TEXT NOT NULL DEFAULT '',
+    who TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    done REAL,
+    created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mail_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     rule_id TEXT NOT NULL,
@@ -339,6 +348,40 @@ class Store:
 
     def delete_queued_rule(self, rule_id: str) -> None:
         self._run("DELETE FROM mail_queue WHERE rule_id = ?", rule_id)
+
+    # --- the list ----------------------------------------------------------
+    # One list per agent, shared by all its chats: dated events and things to
+    # do. `due` is '' or a local 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM'.
+    def add_item(self, title: str, due: str = "", who: str = "", source: str = "") -> int:
+        return self._run("INSERT INTO items (title, due, who, source, created) VALUES (?, ?, ?, ?, ?)",
+                         title, due, who, source, time.time())
+
+    def item(self, item_id: int) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM items WHERE id = ?", item_id)
+
+    def items(self, done_since: float | None = None) -> list[sqlite3.Row]:
+        """Open entries, soonest first and undated last; then those ticked off since `done_since`."""
+        rows = self._all("SELECT * FROM items WHERE done IS NULL ORDER BY due = '', due, id")
+        if done_since is not None:
+            rows += self._all("SELECT * FROM items WHERE done >= ? ORDER BY done DESC", done_since)
+        return rows
+
+    def find_item(self, title: str, due: str) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM items WHERE done IS NULL AND lower(title) = lower(?) AND due = ?",
+                         title, due)
+
+    def update_item(self, item_id: int, **fields) -> bool:
+        fields = {k: v for k, v in fields.items() if k in ("title", "due", "who", "done")}
+        if not fields or self.item(item_id) is None:
+            return False
+        self._run(f"UPDATE items SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?",
+                  *fields.values(), item_id)
+        return True
+
+    def delete_item(self, item_id: int) -> bool:
+        found = self.item(item_id) is not None
+        self._run("DELETE FROM items WHERE id = ?", item_id)
+        return found
 
     # --- key/value ---------------------------------------------------------
     def kv_set(self, key: str, value: str) -> None:

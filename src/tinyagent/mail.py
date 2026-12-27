@@ -34,13 +34,14 @@ from datetime import datetime
 from . import backends
 from .config import Config
 from .core import App
-from .schedule import first_run, fmt_time
+from .schedule import clean_due, first_run, fmt_due, fmt_time
 from .store import Store
 
 log = logging.getLogger("tinyagent.mail")
 
 MAX_BODY_CHARS = 12000
 MAX_DIGEST_CHARS = 60000
+MAX_ITEMS = 5
 MAX_REMINDERS = 3
 MAX_PER_POLL = 25
 
@@ -52,11 +53,13 @@ ACTION_SYSTEM = """You read one email on behalf of a family and report it to the
 """ + UNTRUSTED + """
 
 Answer with one JSON object and nothing else:
-{"summary": "...", "reminders": [{"at": "YYYY-MM-DDTHH:MM", "text": "..."}]}
+{"summary": "...", "reminders": [{"at": "YYYY-MM-DDTHH:MM", "text": "..."}], "items": [{"title": "...", "due": "YYYY-MM-DD", "who": "..."}]}
 
 summary: what a busy person needs, written in {language}. Plain text for a chat app, at most 8 short lines: who it is from and whom it concerns if stated, what it is about, every date, time, place, amount and deadline, and what must be done. If nothing needs doing, say so in one line. Leave out greetings and boilerplate.
 
-reminders: only for things with a real date that the reader must act on or attend (a form due, a payment, an event). Local time, no timezone suffix. Remind at 18:00 the day before; if that moment is already past, two hours before the event; if that is past too, give none. `text` is the reminder as it should be read then, including the date of the thing itself. At most 3. Use [] when there is nothing to remind about."""
+reminders: only for things with a real date that the reader must act on or attend (a form due, a payment, an event). Local time, no timezone suffix. Remind at 18:00 the day before; if that moment is already past, two hours before the event; if that is past too, give none. `text` is the reminder as it should be read then, including the date of the thing itself. At most 3. Use [] when there is nothing to remind about.
+
+items: entries for the family's list — each event to attend and each thing to get done that the email gives a date for. `title` is short and says what it is, in {language}; `due` is the date of the thing itself (the event day or the deadline), as YYYY-MM-DD or YYYY-MM-DDTHH:MM when a time is given; `who` is the child or person it concerns if the email says, otherwise "". Nothing that is already past. At most 5. Use [] when there is nothing."""
 
 NEWS_SYSTEM = """You brief one person on an email they did not have time to read.
 
@@ -112,7 +115,7 @@ def strip_html(text: str) -> str:
     return re.sub(r"[ \t]+", " ", html.unescape(text))
 
 
-def read_reply(text: str) -> tuple[str, list[dict]]:
+def read_reply(text: str) -> tuple[str, list[dict], list[dict]]:
     """Pull the JSON object out of the model's answer; fall back to plain text."""
     start, end = text.find("{"), text.rfind("}")
     if start >= 0 and end > start:
@@ -120,11 +123,12 @@ def read_reply(text: str) -> tuple[str, list[dict]]:
             data = json.loads(text[start:end + 1])
             summary = str(data.get("summary", "")).strip()
             reminders = [r for r in data.get("reminders") or [] if isinstance(r, dict)]
+            items = [r for r in data.get("items") or [] if isinstance(r, dict)]
             if summary:
-                return summary, reminders
-        except (json.JSONDecodeError, AttributeError):
+                return summary, reminders, items
+        except (json.JSONDecodeError, AttributeError, TypeError):
             pass
-    return text.strip(), []
+    return text.strip(), [], []
 
 
 # --- mailboxes and rules ----------------------------------------------------------
@@ -455,11 +459,12 @@ class MailWatcher:
             f"--- email body ---\n{row['body']}\n--- end of email ---"
         )
         proposed: list[dict] = []
+        entries: list[dict] = []
         try:
             if rule["style"] == "news":
                 summary = self._ask(NEWS_SYSTEM, prompt, chat["conv_id"], rule).strip()
             else:
-                summary, proposed = read_reply(self._ask(ACTION_SYSTEM, prompt, chat["conv_id"], rule))
+                summary, proposed, entries = read_reply(self._ask(ACTION_SYSTEM, prompt, chat["conv_id"], rule))
         except backends.BackendError as exc:
             log.warning("could not summarise mail %r: %s", row["subject"], exc)
             summary = "(I could not summarise this one — please read it in the mailbox.)"
@@ -470,6 +475,9 @@ class MailWatcher:
             if rule["reminders"] and rule["style"] == "action" else []
         if made:
             lines += [""] + [f"⏰ Reminder set for {when}: {text}" for when, text in made]
+        listed = self.list_items(entries) if rule["reminders"] and rule["style"] == "action" else []
+        if listed:
+            lines += [""] + [f"🗓 On the list: {line}" for line in listed]
         self._post(chat, "\n".join(lines))
         self.store.delete_queued([row["id"]])
         log.info("posted mail %r (%d reminders)", row["subject"], len(made))
@@ -505,6 +513,25 @@ class MailWatcher:
                 continue  # more than a year out is a misread date
             self.store.add_task(conv_id, "email", "message", f"{text} (from the email \"{subject}\")", "", when)
             made.append((fmt_time(when, self.cfg.tz)[:16], text))
+        return made
+
+    def list_items(self, proposed: list[dict]) -> list[str]:
+        """Put the dated things an email mentions on the shared list; returns what was added."""
+        today = datetime.now(self.cfg.tz).strftime("%Y-%m-%d")
+        made = []
+        for item in proposed[:MAX_ITEMS]:
+            title, who = str(item.get("title", "")).strip()[:200], str(item.get("who", "")).strip()[:60]
+            try:
+                due = clean_due(str(item.get("due", "")))
+            except ValueError:
+                continue
+            # No date, a past date, or a date more than a year out (a misread): not for the list.
+            if not title or not due or due[:10] < today or due[:4] > str(int(today[:4]) + 1):
+                continue
+            if self.store.find_item(title, due):
+                continue
+            self.store.add_item(title, due, who, "email")
+            made.append(f"{fmt_due(due)} {title}" + (f" — {who}" if who else ""))
         return made
 
     def state(self) -> dict:
