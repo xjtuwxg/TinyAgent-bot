@@ -106,6 +106,18 @@ tinyagent web --listen tailscale
 
 每个请求都需要链接里的口令：这个页面能看到对话内容、能放开权限，所以请像对待密码一样对待这个链接。
 
+## 一台机器，多个人用
+
+共用一个 agent 是最简单的：把它放进家庭群，或者让对方给你的 Telegram 机器人发消息后由你打开。
+如果某个人需要**自己的** agent——自己的 WhatsApp 或 Telegram、对话、记忆和设置——就添加一个独立的：
+
+```bash
+tinyagent instance add ann      # 或在设置页面上点“添加一个 agent”
+```
+
+它会启动第二个服务，有自己的数据目录（`~/.tinyagent-ann`）和设置页面，并打印那个页面的链接。
+只共用这台机器的模型订阅。`tinyagent instance list` 查看全部；`tinyagent -i ann <命令>` 操作其中一个。
+
 ## Docker
 
 ```bash

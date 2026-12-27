@@ -273,6 +273,19 @@
     <div id="sessions"></div>
   </section>
 
+  <section class="card">
+    <h2 data-t="inst_title"></h2>
+    <p class="lead" data-t="inst_lead"></p>
+    <div class="list" id="instances"></div>
+    <label for="inst-name" data-t="inst_name"></label>
+    <div class="row" style="margin-top:0">
+      <input type="text" id="inst-name" placeholder="ann" maxlength="20" style="max-width:220px" autocomplete="off">
+      <button class="primary" type="button" id="inst-add" data-t="inst_add"></button>
+      <span class="msg" id="inst-msg"></span>
+    </div>
+    <div id="inst-out"></div>
+  </section>
+
   <footer id="foot"></footer>
 </main>
 
@@ -331,6 +344,10 @@ const T = {
     data_title: "What it knows", data_lead: "Sessions with their memories, reminders and recent messages.",
     sess: "Session {0}", sess_meta: "{0} messages · {1} memories · {2} reminders · last {3}",
     h_mem: "Memories", h_tasks: "Reminders and tasks", h_topics: "Topics", h_msgs: "Recent messages", none: "Nothing yet.", del: "Delete", loading: "Loading…",
+    inst_title: "Agents for other people", inst_lead: "Give someone their own, separate agent on this machine: their own WhatsApp or Telegram, conversations, memories and settings. It shares only this machine's model subscription.",
+    inst_name: "A short name for theirs", inst_add: "Add an agent", inst_this: "this one", inst_run: "running", inst_stop: "stopped", inst_port: "port {0}", inst_remove: "Stop", inst_remove_confirm: "Stop the agent “{0}”? Its data is kept on the machine.",
+    inst_made: "Started “{0}”. Open its settings page to link an account — give this link to its owner and keep it private. It is shown only once; later, run  tinyagent -i {0} web  on the machine.", inst_open: "Open its settings page", inst_copy: "Copy link", inst_copied: "Copied",
+    inst_noservice: "No service manager was found, so it will not restart by itself after a reboot.",
     foot: "tinyagent {0} · data in ~/.tinyagent", err: "Something went wrong: {0}",
   },
   zh: {
@@ -385,6 +402,10 @@ const T = {
     data_title: "它知道什么", data_lead: "各个会话的记忆、提醒和最近的消息。",
     sess: "会话 {0}", sess_meta: "{0} 条消息 · {1} 条记忆 · {2} 个提醒 · 最近 {3}",
     h_mem: "记忆", h_tasks: "提醒和任务", h_topics: "话题", h_msgs: "最近的消息", none: "暂无。", del: "删除", loading: "加载中……",
+    inst_title: "给其他人的 agent", inst_lead: "在这台机器上给另一个人一个完全独立的 agent：有自己的 WhatsApp 或 Telegram、对话、记忆和设置。只共用这台机器的模型订阅。",
+    inst_name: "给它起个简短的名字", inst_add: "添加一个 agent", inst_this: "当前这个", inst_run: "运行中", inst_stop: "已停止", inst_port: "端口 {0}", inst_remove: "停止", inst_remove_confirm: "停止名为“{0}”的 agent？它的数据会保留在机器上。",
+    inst_made: "已启动“{0}”。打开它的设置页面去关联账号——把这个链接交给它的主人，并注意保密。链接只显示这一次；以后需要在机器上运行  tinyagent -i {0} web  获取。", inst_open: "打开它的设置页面", inst_copy: "复制链接", inst_copied: "已复制",
+    inst_noservice: "没有找到服务管理器，所以重启机器后它不会自动恢复。",
     foot: "tinyagent {0} · 数据在 ~/.tinyagent", err: "出错了：{0}",
   },
 };
@@ -578,6 +599,22 @@ function drawMeta(s) {
   $("foot").textContent = t("foot", s.version);
 }
 
+function drawInstances(s) {
+  const box = $("instances"); box.replaceChildren();
+  for (const i of s.instances) {
+    const row = el("div", "item" + (i.running ? "" : " off"));
+    const name = el("div", "name", i.name);
+    name.append(el("small", "", (i.current ? t("inst_this") + " · " : "") + (i.running ? t("inst_run") : t("inst_stop")) + " · " + t("inst_port", i.port)));
+    row.append(name);
+    if (!i.current && i.name !== "main") {
+      const b = el("button", "danger", t("inst_remove")); b.type = "button";
+      b.addEventListener("click", () => { if (confirm(t("inst_remove_confirm", i.name))) post("/api/instance-remove", {name: i.name}); });
+      row.append(b);
+    }
+    box.append(row);
+  }
+}
+
 const openSessions = new Set();
 function drawSessions(s) {
   const box = $("sessions");
@@ -614,7 +651,7 @@ async function loadSession(id, body) {
 async function refresh() {
   try { state = await api("/api/state"); } catch (e) { return; }
   if (!formsLoaded) { fillForms(state); formsLoaded = true; }
-  drawSteps(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawChats(state); drawMeta(state); drawSessions(state);
+  drawSteps(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state); drawChats(state); drawMeta(state); drawSessions(state);
 }
 
 $("lang").addEventListener("click", () => { lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; refresh(); });
@@ -653,6 +690,21 @@ $("gen-save").addEventListener("click", e => run(e.target, "gen-msg", async () =
   await api("/api/settings", {changes: {trigger: $("trigger").value, reply_prefix: $("prefix").value, timezone: $("tz").value, auto_new_hours: Number($("idle").value || 0)}});
   formsLoaded = false;
 }));
+
+$("inst-add").addEventListener("click", async e => {
+  const b = e.target; b.disabled = true; $("inst-msg").textContent = "";
+  try {
+    const r = await api("/api/instance-add", {name: $("inst-name").value});
+    const out = $("inst-out"); out.replaceChildren(el("p", "note", t("inst_made", r.name)));
+    const a = el("a", "btnlink", t("inst_open")); a.href = r.url; a.target = "_blank"; a.rel = "noopener";
+    const copy = el("button", "", t("inst_copy")); copy.type = "button"; copy.style.marginLeft = "8px";
+    copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(r.url); copy.textContent = t("inst_copied"); } catch (err) { prompt("", r.url); } });
+    out.append(a, copy);
+    if (r.service === "process") out.append(el("p", "hint", t("inst_noservice")));
+    $("inst-name").value = "";
+  } catch (err) { say("inst-msg", t("err", err.message), false); }
+  b.disabled = false; refresh();
+});
 
 staticText();
 refresh();

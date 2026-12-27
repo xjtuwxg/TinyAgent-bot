@@ -23,9 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, backends
+from . import __version__, backends, instances
 from .channels import LABELS, channel_of
-from .config import EDITABLE, SECRETS, Config, save_settings
+from .config import EDITABLE, SECRETS, Config, load_config, save_settings
 from .mcp_server import format_tasks
 from .schedule import fmt_time
 from .store import Store
@@ -120,6 +120,8 @@ class Hub:
             "mail": {"target": self.store.kv_get("mail:chat") or "",
                      "last_check": fmt_time(mail.last_check, cfg.tz) if mail and mail.last_check else "",
                      "last_error": mail.last_error if mail else ""},
+            "instances": [{k: i[k] for k in ("name", "port", "running", "current")}
+                          for i in instances.list_instances(cfg.home)],
             "chats": self.chats(),
             "sessions": [dict(r) | {"last": fmt_time(r["last_ts"], cfg.tz) if r["last_ts"] else ""}
                          for r in self.store.conversations() if r["messages"]],
@@ -230,6 +232,19 @@ class Hub:
                 wechat.submit_code(str(body.get("code", "")))
             else:
                 wechat.unlink()
+        elif action == "instance-add":
+            made = instances.add(str(body.get("name", "")), cfg.web.listen)
+            # The link carries the new agent's own token. It is handed out once, here;
+            # afterwards it is only available on the machine (`tinyagent -i <name> web`).
+            host = str(body.get("_host") or "127.0.0.1").rsplit(":", 1)[0]
+            new_token = token(load_config(instances.home_of(made["name"])))
+            return {"name": made["name"], "service": made["service"],
+                    "url": f"http://{host}:{made['port']}/?token={new_token}"}
+        elif action == "instance-remove":
+            name = str(body.get("name", ""))
+            if instances.home_of(instances.clean_name(name)) == cfg.home:
+                raise ValueError("this is the agent you are looking at")
+            instances.remove(name)
         elif action == "memory-delete":
             store.delete_memory(int(body["session"]), int(body["id"]))
         elif action == "task-delete":
@@ -326,6 +341,7 @@ def make_handler(hub: Hub, tok: str):
             try:
                 length = min(int(self.headers.get("Content-Length") or 0), 1_000_000)
                 body = json.loads(self.rfile.read(length) or b"{}")
+                body["_host"] = self.headers.get("Host", "")
                 self._json(200, {"ok": True, **hub.act(url.path[5:], body)})
             except (ValueError, KeyError, backends.BackendError, RuntimeError, OSError) as exc:
                 self._json(400, {"error": str(exc) or exc.__class__.__name__})

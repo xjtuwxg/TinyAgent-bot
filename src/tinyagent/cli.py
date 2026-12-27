@@ -15,24 +15,6 @@ from . import __version__, backends
 from .config import load_config
 from .store import Store
 
-UNIT = """\
-[Unit]
-Description=tinyagent — personal agent on WhatsApp
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart={exe} run
-Environment=TINYAGENT_HOME={home}
-Environment=PATH={path}
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=default.target
-"""
-
-
 def cmd_init(args) -> None:
     cfg = load_config()
     print(f"Data directory: {cfg.home}\nConfig:         {cfg.config_path}")
@@ -296,47 +278,68 @@ def cmd_guide(args) -> None:
 
 def cmd_service(args) -> None:
     """Print or install what keeps `tinyagent run` alive: systemd on Linux, launchd on macOS."""
+    from . import instances
     cfg = load_config()
-    exe = shutil.which("tinyagent") or f"{sys.executable} -m tinyagent"
-    path = os.environ.get("PATH", "")
-    if sys.platform == "darwin":
-        import plistlib
-        label = "com.tinyagent.agent"
-        log_file = str(cfg.home / "tinyagent.log")
-        content = plistlib.dumps({
-            "Label": label,
-            "ProgramArguments": exe.split() + ["run"],
-            "EnvironmentVariables": {"PATH": path, "TINYAGENT_HOME": str(cfg.home)},
-            "RunAtLoad": True,
-            "KeepAlive": True,
-            "ThrottleInterval": 10,
-            "StandardOutPath": log_file,
-            "StandardErrorPath": log_file,
-        }).decode()
-        target = Path.home() / f"Library/LaunchAgents/{label}.plist"
-        howto = (f"Start it with:\n  launchctl bootstrap gui/$(id -u) {target}\n"
-                 f"Stop it with:\n  launchctl bootout gui/$(id -u)/{label}\n"
-                 f"Logs: tail -f {log_file}")
-    else:
-        content = UNIT.format(exe=exe, home=cfg.home, path=path)
-        target = Path.home() / ".config/systemd/user/tinyagent.service"
-        howto = ("Start it with:\n"
-                 "  systemctl --user daemon-reload && systemctl --user enable --now tinyagent\n"
-                 "  sudo loginctl enable-linger $USER   # keep it running after logout\n"
-                 "Logs: journalctl --user-unit tinyagent -f")
+    target, content = instances.service_file(cfg.home)
     if not args.install:
         print(content)
         print(f"# `tinyagent service --install` writes this to {target}", file=sys.stderr)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content)
+    name = instances.service_name(cfg.home)
+    if sys.platform == "darwin":
+        label = instances.launchd_label(cfg.home)
+        howto = (f"Start it with:\n  launchctl bootstrap gui/$(id -u) {target}\n"
+                 f"Stop it with:\n  launchctl bootout gui/$(id -u)/{label}\n"
+                 f"Logs: tail -f {cfg.home / 'tinyagent.log'}")
+    else:
+        howto = ("Start it with:\n"
+                 f"  systemctl --user daemon-reload && systemctl --user enable --now {name}\n"
+                 "  sudo loginctl enable-linger $USER   # keep it running after logout\n"
+                 f"Logs: journalctl --user-unit {name} -f")
     print(f"Wrote {target}\n{howto}")
+
+
+def cmd_instance(args) -> None:
+    """Separate agents for separate people on this machine."""
+    from . import instances, web
+    if args.action == "list":
+        current = load_config().home
+        for i in instances.list_instances(current):
+            print(f"{'*' if i['current'] else ' '} {i['name']:<12} {'running' if i['running'] else 'stopped':<8} "
+                  f"port {i['port']:<6} {i['home']}")
+        print("\nUse `tinyagent -i <name> <command>` to work with one, e.g. `tinyagent -i ann web`.")
+        return
+    if not args.name:
+        sys.exit(f"Usage: tinyagent instance {args.action} <name>")
+    try:
+        if args.action == "add":
+            listen = load_config().web.listen   # reachable the same way as the one you are using
+            made = instances.add(args.name, listen)
+            links = web.urls(load_config(instances.home_of(made["name"])))
+            print(f"Started a separate agent called {made['name']} ({made['service']}), data in {made['home']}.\n"
+                  "Open its settings page to link WhatsApp, Telegram or WeChat — give this link to its owner\n"
+                  "and keep it private:\n")
+            for link in links:
+                print(f"  {link}")
+            if made["service"] == "process":
+                print("\nNo service manager was found, so it runs as a plain background process and will "
+                      "not come back after a reboot.")
+        else:
+            home = instances.remove(args.name)
+            print(f"Stopped {args.name} and removed its service. Its data is still in {home};\n"
+                  "delete that directory to erase it, or `tinyagent instance add` the same name to bring it back.")
+    except (ValueError, RuntimeError) as exc:
+        sys.exit(str(exc))
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="tinyagent", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("-i", "--instance", metavar="NAME",
+                        help="work with another agent on this machine (see `tinyagent instance list`)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init", help="create the data directory and config").set_defaults(fn=cmd_init)
@@ -356,6 +359,10 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_chat)
     sub.add_parser("tick", help="run due scheduled tasks once").set_defaults(fn=cmd_tick)
     sub.add_parser("sessions", help="list sessions and the chats in them").set_defaults(fn=cmd_sessions)
+    p = sub.add_parser("instance", help="separate agents for separate people: add, list, remove")
+    p.add_argument("action", choices=["add", "list", "remove"])
+    p.add_argument("name", nargs="?")
+    p.set_defaults(fn=cmd_instance)
     p = sub.add_parser("web", help="print the address of the settings page")
     p.add_argument("--listen", choices=["local", "tailscale"],
                    help="serve the page on this machine only, or also to your tailnet")
@@ -376,6 +383,9 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_mcp)
 
     args = parser.parse_args(argv)
+    if args.instance:
+        from . import instances
+        os.environ["TINYAGENT_HOME"] = str(instances.home_of(instances.clean_name(args.instance)))
     logging.basicConfig(
         level=logging.INFO, stream=sys.stderr,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",

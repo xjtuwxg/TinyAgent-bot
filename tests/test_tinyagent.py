@@ -819,6 +819,91 @@ def test_wechat_end_to_end(env):
         api.server.shutdown()
 
 
+@pytest.fixture
+def fake_home(tmp_path, monkeypatch):
+    """A pretend home directory, and service start/stop recorded instead of run."""
+    from pathlib import Path
+    from tinyagent import instances
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(instances, "START_WAIT", 0)
+    calls = []
+    monkeypatch.setattr(instances, "start_service", lambda home: calls.append(("start", home.name)) or "systemd")
+    monkeypatch.setattr(instances, "stop_service", lambda home: calls.append(("stop", home.name)))
+    load_config(tmp_path / ".tinyagent")
+    return tmp_path, calls
+
+
+def test_instances_add_list_remove(fake_home):
+    from tinyagent import instances
+    tmp, calls = fake_home
+    assert [i["name"] for i in instances.list_instances()] == ["main"]
+    made = instances.add(" Ann ", "tailscale")
+    assert made["name"] == "ann" and made["home"] == str(tmp / ".tinyagent-ann") and made["port"] >= 8788
+    cfg = load_config(tmp / ".tinyagent-ann")
+    assert cfg.web.port == made["port"] and cfg.web.listen == "tailscale"
+    second = instances.add("bob")
+    assert second["port"] != made["port"] and second["port"] != 8787          # no two share a port
+    assert [(i["name"], i["running"]) for i in instances.list_instances()] == [("main", False), ("ann", False), ("bob", False)]
+    assert instances.name_of(tmp / ".tinyagent-ann") == "ann" and instances.name_of(tmp / ".tinyagent") == "main"
+    assert instances.service_name(tmp / ".tinyagent-ann") == "tinyagent-ann"
+    path, unit = instances.service_file(tmp / ".tinyagent-ann")
+    assert str(tmp / ".tinyagent-ann") in unit and "ann" in path.name
+
+    for bad in ("ann", "main", "no/slash", "", "x" * 30):
+        with pytest.raises(ValueError):
+            instances.add(bad)
+    assert instances.remove("ann") == tmp / ".tinyagent-ann"
+    assert (tmp / ".tinyagent-ann" / "config.toml").exists()                   # data is kept
+    assert calls == [("start", ".tinyagent-ann"), ("start", ".tinyagent-bob"), ("stop", ".tinyagent-ann")]
+    with pytest.raises(ValueError):
+        instances.remove("nobody")
+
+
+def test_instance_lock_tells_running(fake_home):
+    import fcntl
+    from tinyagent import instances
+    tmp, _ = fake_home
+    home = tmp / ".tinyagent"
+    assert instances.is_running(home) is False
+    with open(home / "tinyagent.lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        assert instances.is_running(home) is True
+    assert instances.is_running(home) is False
+
+
+def test_cli_instance_option_selects_the_home(fake_home, capsys, monkeypatch):
+    from tinyagent import cli, instances
+    tmp, _ = fake_home
+    monkeypatch.delenv("TINYAGENT_HOME", raising=False)
+    cli.main(["instance", "add", "ann"])
+    out = capsys.readouterr().out
+    assert "called ann" in out and "/?token=" in out
+    cli.main(["-i", "ann", "doctor"])
+    assert str(tmp / ".tinyagent-ann") in capsys.readouterr().out
+    monkeypatch.delenv("TINYAGENT_HOME", raising=False)
+    cli.main(["instance", "list"])
+    listing = capsys.readouterr().out
+    assert "main" in listing and "ann" in listing
+
+
+def test_web_can_add_and_remove_an_instance(fake_home, tmp_path):
+    from tinyagent import web
+    tmp, calls = fake_home
+    cfg = load_config(tmp / ".tinyagent")
+    hub = web.Hub(cfg, Store(cfg.db_path), {})
+    made = hub.act("instance-add", {"name": "ann", "_host": "jetson.example.ts.net:8787"})
+    other = load_config(tmp / ".tinyagent-ann")
+    assert made["url"] == f"http://jetson.example.ts.net:{other.web.port}/?token={web.token(other)}"
+    assert web.token(other) != web.token(cfg)                                  # each has its own key
+    listed = hub.state()["instances"]
+    assert [(i["name"], i["current"]) for i in listed] == [("main", True), ("ann", False)]
+    assert "token" not in json.dumps(listed)                                   # never listed afterwards
+    with pytest.raises(ValueError):
+        hub.act("instance-remove", {"name": "main"})
+    hub.act("instance-remove", {"name": "ann"})
+    assert calls[-1] == ("stop", ".tinyagent-ann")
+
+
 def test_router_picks_the_channel_by_chat_id():
     from tinyagent.channels import Router, channel_of, label_of
 

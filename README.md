@@ -100,6 +100,20 @@ tinyagent web --listen tailscale
 Every request needs the token in that link: the page can read conversations and loosen
 permissions, so treat the link like a password.
 
+## One machine, several people
+
+Sharing one agent is the simple way: put it in a family group, or let someone write to your
+Telegram bot and switch them on. When someone should have **their own** — their own WhatsApp
+or Telegram, conversations, memories and settings — add a separate agent:
+
+```bash
+tinyagent instance add ann      # or "Add an agent" on the settings page
+```
+
+It starts a second service with its own data directory (`~/.tinyagent-ann`) and settings page,
+and prints the link to that page. Only the machine's model subscription is shared.
+`tinyagent instance list` shows them; `tinyagent -i ann <command>` works with one.
+
 ## Docker
 
 ```bash
