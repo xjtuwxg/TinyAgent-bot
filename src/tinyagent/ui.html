@@ -343,7 +343,7 @@ const T = {
     mail_host: "IMAP server", mail_folder: "Folder", mail_test: "Test sign-in", mail_new_box: "New mailbox", mail_ok: "checked {0}", mail_never: "not checked yet",
     mail_del_box: "Remove this mailbox and its rules?", mail_del_rule: "Remove this rule?",
     rule_new: "New rule", rule_box: "From mailbox", rule_anybox: "Any mailbox", rule_senders: "Sender contains (comma separated)", rule_subjects: "Subject contains (comma separated)",
-    rule_match: "Sender and subject", rule_match_hint: "Applies once both boxes above are filled in.", rule_all: "Sender AND subject must match", rule_any: "Sender OR subject is enough", rule_exclude: "…but not if the subject contains", rule_exclude_ph: "sale, Riverside CA",
+    rule_match: "Sender and subject", rule_all: "Sender AND subject must match", rule_any: "Sender OR subject is enough", rule_exclude: "…but not if the subject contains", rule_exclude_ph: "sale, Riverside CA",
     rule_chat: "Send to", mail_none: "— choose a chat —", rule_mode: "How", rule_each: "Each email, as it arrives", rule_digest: "One digest a day",
     rule_time: "Digest time", rule_style: "Written as", rule_action: "What needs doing (school, bills, appointments)", rule_news: "A news briefing",
     rule_remind: "Create reminders for deadlines and events", rule_lang: "Language", rule_lang_ph: "same as the email",
@@ -412,7 +412,7 @@ const T = {
     mail_host: "IMAP 服务器", mail_folder: "文件夹", mail_test: "测试登录", mail_new_box: "新邮箱", mail_ok: "上次检查 {0}", mail_never: "尚未检查",
     mail_del_box: "移除这个邮箱及其规则？", mail_del_rule: "移除这条规则？",
     rule_new: "新规则", rule_box: "来自邮箱", rule_anybox: "任意邮箱", rule_senders: "发件人包含（逗号分隔）", rule_subjects: "标题包含（逗号分隔）",
-    rule_match: "发件人与标题的关系", rule_match_hint: "上面两个框都填了内容时才生效。", rule_all: "发件人和标题同时满足", rule_any: "发件人或标题满足任一", rule_exclude: "……但标题不含", rule_exclude_ph: "促销, Riverside CA",
+    rule_match: "发件人与标题的关系", rule_all: "发件人和标题同时满足", rule_any: "发件人或标题满足任一", rule_exclude: "……但标题不含", rule_exclude_ph: "促销, Riverside CA",
     rule_chat: "发送到", mail_none: "— 选择一个聊天 —", rule_mode: "方式", rule_each: "每封邮件，收到就发", rule_digest: "每天汇总一次",
     rule_time: "汇总时间", rule_style: "写成", rule_action: "需要做什么（学校、账单、预约）", rule_news: "新闻简报",
     rule_remind: "为截止日期和活动自动建提醒", rule_lang: "语言", rule_lang_ph: "与邮件相同",
@@ -694,7 +694,7 @@ function ruleEditor(r, isNew) {
   const subjects = inputOf("text", (r.subjects || []).join(", "), "Riverside");
   const match = selectOf([["all", t("rule_all")], ["any", t("rule_any")]], r.match || "all");
   const exclude = inputOf("text", (r.exclude || []).join(", "), t("rule_exclude_ph"));
-  const matchField = field(t("rule_match"), match, t("rule_match_hint"));
+  const matchField = field(t("rule_match"), match);
   const chat = selectOf([["", t("mail_none")]].concat(chats.map(c => [c.chat_id, c.name + " · " + c.channel])), r.chat);
   const mode = selectOf([["each", t("rule_each")], ["digest", t("rule_digest")]], r.mode);
   const time = inputOf("time", r.time || "07:00");
@@ -704,7 +704,8 @@ function ruleEditor(r, isNew) {
   const remindRow = el("label", "check"); remindRow.append(remind, el("span", "", t("rule_remind")));
   const timeField = field(t("rule_time"), time);
   const list = v => v.split(",").map(x => x.trim()).filter(Boolean);
-  const sync = () => { match.disabled = !(list(senders.value).length && list(subjects.value).length);
+  // The both/either choice only means something when both boxes are filled in; it appears then.
+  const sync = () => { matchField.classList.toggle("hide", !(list(senders.value).length && list(subjects.value).length));
     timeField.classList.toggle("hide", mode.value !== "digest"); remindRow.classList.toggle("hide", style.value !== "action" || mode.value !== "each"); };
   mode.addEventListener("change", sync); style.addEventListener("change", sync);
   senders.addEventListener("input", sync); subjects.addEventListener("input", sync);
