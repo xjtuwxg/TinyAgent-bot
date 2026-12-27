@@ -156,6 +156,9 @@ Just talk. Memory and reminders work in plain language; commands are there when 
 recorded, and messages containing `@ai` get an answer — or have each person chat privately and
 link the two chats with `/share` and `/join`.
 
+If two people in a WhatsApp chat each run their own agent, each agent answers only its own
+person: once it has seen the other agent speak there, it leaves that person's messages to it.
+
 **Several subjects in one chat.** `/topic kvcache` opens a topic with its own context; `/topic off`
 returns to the main chat. When you leave a topic it is summarised, and when you come back the
 summary and its recent messages are loaded again, so yesterday's thread picks up where it stopped.

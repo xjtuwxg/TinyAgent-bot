@@ -73,6 +73,37 @@ def test_group_records_everything_but_answers_only_trigger(env):
     assert "shared conversation between: Ann, Xiao" in app.user_prompt(conv)
 
 
+def test_one_answer_when_two_people_each_have_an_agent(env):
+    cfg, store, app, sent = env
+    cfg.reply_prefix = "🤖 "
+    app.handle(msg("grp", "Xiao", "/enable", is_group=True, is_owner=True, from_me=True))
+    sent.clear()
+    # Hao has no agent here as far as we know: we answer her.
+    app.handle(msg("grp", "Hao", "@ai where to?", is_group=True, sender_id="hao"))
+    assert len(sent) == 1
+    # Her own agent speaks: recorded, never answered, even though it has the trigger in it.
+    app.handle(msg("grp", "Hao", "🤖 You asked @ai about the zoo.", is_group=True, sender_id="hao"))
+    assert len(sent) == 1
+    assert "Hao's assistant: You asked @ai about the zoo." in app.user_prompt(store.chat("grp")["conv_id"])
+    # From now on her calls are her agent's to answer; ours stay ours.
+    app.handle(msg("grp", "Hao", "@ai and after that?", is_group=True, sender_id="hao"))
+    assert len(sent) == 1
+    app.handle(msg("grp", "Ann", "@ai what about me?", is_group=True, sender_id="ann"))
+    assert len(sent) == 2
+    app.handle(msg("grp", "Xiao", "@ai sum up", is_group=True, is_owner=True, from_me=True, sender_id="me"))
+    assert len(sent) == 3
+    # Only in the chat where her agent was seen.
+    app.handle(msg("grp2", "Xiao", "/enable", is_group=True, is_owner=True, from_me=True))
+    sent.clear()
+    app.handle(msg("grp2", "Hao", "@ai hello", is_group=True, sender_id="hao"))
+    assert len(sent) == 1
+    # And not for ever: if her agent goes quiet there, we pick her up again.
+    store._run("UPDATE kv SET ts = ts - 40 * 86400 WHERE key = 'agent:grp:hao'")
+    sent.clear()
+    app.handle(msg("grp", "Hao", "@ai still there?", is_group=True, sender_id="hao"))
+    assert len(sent) == 1
+
+
 def test_share_and_join_merge_two_chats(env):
     _, store, app, sent = env
     app.handle(msg("a", "Xiao", "/enable always", is_owner=True))

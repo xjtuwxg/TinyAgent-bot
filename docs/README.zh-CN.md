@@ -154,6 +154,9 @@ docker compose up -d
    带 `@ai` 的消息才会得到回答（`/enable always` 则每条都答）。
 2. 各自私聊 agent：一方发 `/share` 得到一个码，另一方发 `/join 码`，两个私聊就共用同一个会话。
 
+如果同一个 WhatsApp 聊天里两个人各自有 agent，每个 agent 只回答自己主人的消息：
+它在这个聊天里见过对方的 agent 发言之后，就把对方的消息留给对方的 agent 回答。
+
 **给 agent 一个独立号码**（可选，体验更像加了一个联系人）：用那个号码关联，在 `config.toml`
 里写 `owners = ["你的号码"]`。别人第一次来时发 `/start`，你会收到通知，回 `/allow …` 放行。
 

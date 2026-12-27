@@ -366,4 +366,5 @@ class WhatsApp:
             is_owner=from_me or (bool(sender_pn) and sender_pn in self.cfg.owners),
             from_me=from_me, is_group=is_group, is_self_chat=is_self,
             chat_name=chat_name or name, images=images,
+            sender_id=sender_pn or sender.User,
         ))
