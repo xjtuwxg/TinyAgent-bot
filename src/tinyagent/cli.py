@@ -96,6 +96,9 @@ def cmd_run(args) -> None:
     wa = _wa(args, login_only=False)
     scheduler = Scheduler(wa.app, ready=lambda: wa.connected)
     scheduler.start()
+    if wa.cfg.mail.enabled:
+        from .mail import MailWatcher
+        MailWatcher(wa.app, ready=lambda: wa.connected).start()
     try:
         wa.run()
     finally:
@@ -196,6 +199,40 @@ def cmd_show(args) -> None:
         print(f"[{fmt_time(r['ts'], cfg.tz)[5:16]}] {who}: {text}")
 
 
+def cmd_mail(args) -> None:
+    """Check the mailbox settings: log in and show the newest subjects. Posts nothing."""
+    from .core import App
+    from .mail import MailWatcher, parse
+    cfg = load_config()
+    store = Store(cfg.db_path)
+    watcher = MailWatcher(App(cfg, store, send=lambda chat, text: None))
+    m = cfg.mail
+    print(f"[mail] enabled={m.enabled} · {m.user or '(no user)'} on {m.host} · folder {m.folder}")
+    print(f"posting to: {store.kv_get('mail:chat') or 'nowhere yet — send /mail here in a chat'}")
+    try:
+        box = watcher.connect()
+    except Exception as exc:
+        sys.exit(f"Could not log in: {exc}")
+    try:
+        typ, data = box.select(m.folder, readonly=True)
+        if typ != "OK":
+            sys.exit(f"Could not open folder {m.folder!r}")
+        typ, data = box.uid("search", None, "ALL")
+        uids = (data[0] or b"").split()
+        print(f"Logged in. {len(uids)} message(s) in {m.folder}; newest:")
+        for uid in uids[-3:][::-1]:
+            typ, fetched = box.uid("fetch", uid.decode(), "(BODY.PEEK[])")
+            raw = next((part[1] for part in fetched if isinstance(part, tuple)), None)
+            if raw:
+                mail = parse(raw)
+                mark = "" if watcher.wanted(mail) else "  (would be skipped: not in senders)"
+                print(f"  {mail.date[:25]:25}  {mail.sender[:40]:40}  {mail.subject[:60]}{mark}")
+    finally:
+        box.logout()
+    if not m.enabled:
+        print("Set enabled = true under [mail] and restart the service to start posting.")
+
+
 def cmd_mcp(args) -> None:
     from .mcp_server import serve
     serve(load_config(), args.conv, args.actor)
@@ -241,6 +278,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=cmd_chat)
     sub.add_parser("tick", help="run due scheduled tasks once").set_defaults(fn=cmd_tick)
     sub.add_parser("sessions", help="list sessions and the chats in them").set_defaults(fn=cmd_sessions)
+    sub.add_parser("mail", help="check the mailbox login and show the newest subjects").set_defaults(fn=cmd_mail)
     p = sub.add_parser("show", help="show a session's memories, tasks and recent messages")
     p.add_argument("session", type=int)
     p.add_argument("-n", "--messages", type=int, default=20, help="how many recent messages")

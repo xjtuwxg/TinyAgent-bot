@@ -23,6 +23,7 @@
 - 🧠 **Memory** — "remember I'm allergic to peanuts" sticks across conversations
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
+- 📧 **Email in** — school emails summarised into your family group, with reminders for the deadlines ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
 - 🔒 **No public IP** — joins WhatsApp as a linked device over an outbound connection, so the host can sit behind Tailscale or NAT
 - 🔑 **No API keys** — drives the `claude` and `codex` CLIs with their own subscription login, and falls back from one to the other
 - 📦 **One directory of state** — copy `~/.tinyagent` to move the agent to another machine

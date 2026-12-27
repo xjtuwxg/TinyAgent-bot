@@ -36,6 +36,9 @@ class Request:
     conv_id: int
     actor: str
     images: list[str] = field(default_factory=list)
+    # False for untrusted input (e.g. incoming email): the model gets no memory
+    # or task tools, no web access, and a read-only sandbox without network.
+    tools: bool = True
 
 
 def available(cfg: Config) -> list[str]:
@@ -76,14 +79,17 @@ def run_claude(cfg: Config, req: Request) -> str:
     exe, args, env = mcp_command(cfg, req)
     mcp = {"mcpServers": {"tinyagent": {"command": exe, "args": args, "env": env}}}
     c = cfg.claude
-    cmd = [
-        c.bin, "-p", "--output-format", "json", "--no-session-persistence",
-        "--system-prompt", req.system,
-        "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
-        "--tools", c.allowed_tools,
-        "--allowedTools", ",".join(filter(None, ["mcp__tinyagent", c.allowed_tools])),
-        "--add-dir", str(cfg.media_dir),
-    ]
+    cmd = [c.bin, "-p", "--output-format", "json", "--no-session-persistence",
+           "--system-prompt", req.system, "--strict-mcp-config"]
+    if req.tools:
+        cmd += [
+            "--mcp-config", json.dumps(mcp),
+            "--tools", c.allowed_tools,
+            "--allowedTools", ",".join(filter(None, ["mcp__tinyagent", c.allowed_tools])),
+            "--add-dir", str(cfg.media_dir),
+        ]
+    else:
+        cmd += ["--tools", ""]
     if c.model:
         cmd += ["--model", c.model]
     cmd += c.extra_args
@@ -107,24 +113,28 @@ def run_codex(cfg: Config, req: Request) -> str:
     env_toml = "{" + ", ".join(f"{k} = {json.dumps(v)}" for k, v in env.items()) + "}"
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "last.txt"
-        cmd = [
-            c.bin, "exec", "--skip-git-repo-check", "--ephemeral", "--json",
-            "-C", str(cfg.workspace), "-s", c.sandbox, "-o", str(out),
-            "-c", f"mcp_servers.tinyagent.command={json.dumps(exe)}",
-            "-c", f"mcp_servers.tinyagent.args={json.dumps(args)}",
-            "-c", f"mcp_servers.tinyagent.env={env_toml}",
-            # `codex exec` has nobody to ask, so without this every call to
-            # our own memory/task tools is rejected as "requires approval".
-            "-c", 'mcp_servers.tinyagent.default_tools_approval_mode="approve"',
-        ]
-        if c.sandbox != "danger-full-access":
+        sandbox = c.sandbox if req.tools else "read-only"
+        cmd = [c.bin, "exec", "--skip-git-repo-check", "--ephemeral", "--json",
+               "-C", str(cfg.workspace), "-s", sandbox, "-o", str(out)]
+        if req.tools:
+            cmd += [
+                "-c", f"mcp_servers.tinyagent.command={json.dumps(exe)}",
+                "-c", f"mcp_servers.tinyagent.args={json.dumps(args)}",
+                "-c", f"mcp_servers.tinyagent.env={env_toml}",
+                # `codex exec` has nobody to ask, so without this every call to
+                # our own memory/task tools is rejected as "requires approval".
+                "-c", 'mcp_servers.tinyagent.default_tools_approval_mode="approve"',
+            ]
+        if sandbox != "danger-full-access":
             # Under the default on-request policy the model may ask to run a
             # command outside the sandbox, and in exec mode that request was
             # observed to go through some of the time. "never" removes the way out.
             cmd += ["-c", 'approval_policy="never"']
-        if c.sandbox == "workspace-write" and c.network_access:
+        if sandbox == "workspace-write" and c.network_access:
             cmd += ["-c", "sandbox_workspace_write.network_access=true"]
-        if c.web_search:
+        if not req.tools:
+            cmd += ["--web-search", "disabled"]
+        elif c.web_search:
             cmd += ["--web-search", c.web_search]
         if c.model:
             cmd += ["-m", c.model]

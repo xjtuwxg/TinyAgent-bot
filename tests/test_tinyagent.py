@@ -326,6 +326,117 @@ def test_owner_gets_a_private_hint_in_a_chat_that_is_not_enabled(env):
     assert store.chat("grp") is None
 
 
+RAW_MAIL = b"""From: Lincoln Elementary <office@lincoln.example.org>
+To: parents@example.org
+Subject: Field trip permission slip
+Date: Sat, 26 Dec 2026 09:00:00 -0600
+Message-ID: <trip-123@lincoln.example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="B"
+
+--B
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>p{color:red}</style></head><body><p>Dear families,</p>
+<p>Grade 3 visits the museum. Return the slip &amp; $12 by Friday.</p></body></html>
+--B
+Content-Type: application/pdf; name="slip.pdf"
+Content-Disposition: attachment; filename="slip.pdf"
+
+JVBERi0=
+--B--
+"""
+
+
+def test_mail_is_parsed(env):
+    from tinyagent.mail import parse
+    mail = parse(RAW_MAIL)
+    assert mail.subject == "Field trip permission slip" and "lincoln.example.org" in mail.sender
+    assert "Return the slip & $12 by Friday." in mail.body and "color:red" not in mail.body
+    assert mail.attachments == ["slip.pdf"]
+
+
+def test_mail_summary_reminders_and_dedup(env, monkeypatch):
+    from datetime import datetime, timedelta
+    from tinyagent import backends
+    from tinyagent.mail import MailWatcher, parse
+    cfg, store, app, sent = env
+    app.handle(msg("grp", "Xiao", "/enable", is_group=True, is_owner=True, from_me=True))
+    app.handle(msg("grp", "Xiao", "/mail here", is_group=True, is_owner=True, from_me=True))
+    conv = store.chat("grp")["conv_id"]
+    sent.clear()
+
+    soon = (datetime.now(cfg.tz) + timedelta(days=2)).strftime("%Y-%m-%dT18:00")
+    seen = {}
+
+    def fake(cfg_, req, preferred=""):
+        seen["req"] = req
+        return json.dumps({"summary": "Grade 3 museum trip. Slip and $12 due Friday.", "reminders": [
+            {"at": soon, "text": "Slip and $12 due tomorrow"},
+            {"at": "2001-01-01T18:00", "text": "in the past"},
+            {"at": "not a date", "text": "garbage"},
+            {"text": "no time"},
+        ]}), "echo"
+
+    monkeypatch.setattr(backends, "complete", fake)
+    watcher = MailWatcher(app)
+    assert watcher.handle(parse(RAW_MAIL)) == 1
+    assert seen["req"].tools is False                    # the email reader gets no tools
+    assert "Ignore" not in seen["req"].system and "untrusted" in seen["req"].system
+    chat, text = sent[-1]
+    assert chat == "grp" and "📧 *Field trip permission slip*" in text
+    assert "museum trip" in text and "📎 slip.pdf" in text and text.count("⏰") == 1
+    tasks = store.tasks(conv)
+    assert len(tasks) == 1 and tasks[0]["mode"] == "message" and "due tomorrow" in tasks[0]["prompt"]
+    transcript = app.user_prompt(conv)
+    assert "museum trip" in transcript and "Dear families" not in transcript  # summary only
+
+    assert watcher.handle(parse(RAW_MAIL)) == 0          # the other parent forwards it too
+    assert len(sent) == 1
+
+    cfg.mail.senders = ["@other-school.org"]
+    other = parse(RAW_MAIL.replace(b"trip-123", b"trip-456"))
+    assert watcher.handle(other) == 0                    # not from an allowed sender
+
+
+def test_mail_reply_parsing_and_backend_failure(env, monkeypatch):
+    from tinyagent import backends
+    from tinyagent.mail import MailWatcher, parse, read_reply
+    assert read_reply('Sure:\n{"summary": "x", "reminders": []}\nbye') == ("x", [])
+    assert read_reply("just prose") == ("just prose", [])
+    cfg, store, app, sent = env
+    app.handle(me("/mail here"))
+    sent.clear()
+
+    def boom(*a, **k):
+        raise backends.BackendError("quota")
+
+    monkeypatch.setattr(backends, "complete", boom)
+    assert MailWatcher(app).handle(parse(RAW_MAIL)) == 1  # still announced, never dropped
+    assert "could not summarise" in sent[-1][1] and "Field trip" in sent[-1][1]
+
+
+def test_toolless_requests_build_restricted_commands(env, monkeypatch):
+    from tinyagent import backends
+    cfg = env[0]
+    cfg.codex.sandbox, cfg.codex.network_access = "danger-full-access", True
+    calls = []
+
+    def fake_run(cmd, stdin, cfg_):
+        calls.append(cmd)
+        raise backends.BackendError("stop")
+
+    monkeypatch.setattr(backends, "_run", fake_run)
+    req = backends.Request(system="s", prompt="p", conv_id=1, actor="email", tools=False)
+    for runner in (backends.run_codex, backends.run_claude):
+        with pytest.raises(backends.BackendError):
+            runner(cfg, req)
+    codex, claude = (" ".join(c) for c in calls)
+    assert "-s read-only" in codex and "mcp_servers" not in codex and "network_access" not in codex
+    assert 'approval_policy="never"' in codex and "--web-search disabled" in codex
+    assert " --mcp-config" not in claude and "--tools " in claude and "WebSearch" not in claude
+
+
 def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)

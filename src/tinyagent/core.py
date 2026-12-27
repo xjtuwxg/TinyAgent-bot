@@ -46,7 +46,8 @@ Owner only:
 /enable [always] — let me work in this chat (default: only on {trigger})
 /disable — stop working in this chat
 /allow <chat id> — accept a person who sent /start
-/chats — list known chats"""
+/chats — list known chats
+/mail here — post email summaries in this chat · /mail off"""
 
 SYSTEM = """You are tinyagent, a personal assistant that people talk to through {channel}.
 
@@ -372,6 +373,20 @@ class App:
                 self.store.kv_delete(f"asked:{arg}")
                 say(f"Allowed {arg}.")
                 self.send(arg, "Hi! You can talk to me now. Send /help for commands.")
+                return True
+            if name == "mail":
+                if arg.lower() == "here" and chat is not None and chat["enabled"]:
+                    self.store.kv_set("mail:chat", msg.chat_id)
+                    say("Email summaries will be posted in this chat." if self.cfg.mail.enabled else
+                        "Email summaries will be posted in this chat once [mail] is enabled in config.toml.")
+                elif arg.lower() == "off":
+                    self.store.kv_delete("mail:chat")
+                    say("Email summaries are no longer posted anywhere.")
+                else:
+                    target = self.store.kv_get("mail:chat")
+                    say(f"Email: {'on' if self.cfg.mail.enabled else 'off in config.toml'} · "
+                        f"posting to {target or 'nowhere yet'}.\n/mail here (in an enabled chat) picks "
+                        "this chat, /mail off stops.")
                 return True
             if name == "chats":
                 rows = self.store.all_chats()

@@ -51,6 +51,24 @@ model = ""
 allowed_tools = "WebSearch,WebFetch,Read"
 extra_args = []
 
+# Read a mailbox and post a summary of each new email to one chat.
+# Give the agent its own mailbox and forward to it; see docs/email.md.
+[mail]
+enabled = false
+host = "imap.gmail.com"
+user = ""
+# An app password, not your account password. Or set TINYAGENT_MAIL_PASSWORD.
+password = ""
+folder = "INBOX"
+# Seconds between checks.
+interval = 120
+# Only handle mail whose From contains one of these (e.g. "@school.org"). Empty = all.
+senders = []
+# Create reminders for deadlines and events found in the mail.
+reminders = true
+# Language of the summaries, e.g. "Chinese". Empty = same as the email.
+language = ""
+
 [codex]
 bin = "codex"
 model = ""
@@ -102,6 +120,20 @@ class CliConfig:
 
 
 @dataclass
+class MailConfig:
+    enabled: bool = False
+    host: str = "imap.gmail.com"
+    port: int = 993
+    user: str = ""
+    password: str = ""
+    folder: str = "INBOX"
+    interval: int = 120
+    senders: list[str] = field(default_factory=list)
+    reminders: bool = True
+    language: str = ""
+
+
+@dataclass
 class Config:
     home: Path
     timezone: str = "UTC"
@@ -115,6 +147,7 @@ class Config:
     timeout: int = 300
     claude: CliConfig = field(default_factory=lambda: CliConfig(bin="claude"))
     codex: CliConfig = field(default_factory=lambda: CliConfig(bin="codex"))
+    mail: MailConfig = field(default_factory=MailConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -164,15 +197,17 @@ def load_config(home: Path | None = None) -> Config:
         if key in data:
             setattr(cfg, key, data[key])
     cfg.owners = [digits(str(o)) for o in data.get("owners", [])]
-    for name in ("claude", "codex"):
+    for name in ("claude", "codex", "mail"):
         section = data.get(name, {})
-        cli: CliConfig = getattr(cfg, name)
+        cli = getattr(cfg, name)
         for key, value in section.items():
             if hasattr(cli, key):
                 setattr(cli, key, value)
     # Environment overrides, mostly for Docker.
     if os.environ.get("TINYAGENT_BACKEND"):
         cfg.backend = os.environ["TINYAGENT_BACKEND"]
+    if os.environ.get("TINYAGENT_MAIL_PASSWORD"):
+        cfg.mail.password = os.environ["TINYAGENT_MAIL_PASSWORD"]
     if os.environ.get("TINYAGENT_OWNERS"):
         cfg.owners = [digits(o) for o in os.environ["TINYAGENT_OWNERS"].split(",") if o.strip()]
     return cfg
