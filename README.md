@@ -76,7 +76,7 @@ memory, reminders and commands, and `/share` + `/join` can even merge chats acro
 | --- | --- | --- | --- |
 | **WhatsApp** | Scan a code as a linked device | Yes | Unofficial client library; see Safety |
 | **Telegram** | Create a bot with @BotFather, paste its token, tap one link to claim it | Yes | Official Bot API. In groups a bot only sees messages that mention it, unless you turn off Group Privacy in @BotFather |
-| **WeChat** | Scan a code in WeChat | No | Tencent's official bot service. The bot can only *answer*: about ten replies within a day of your last message, so reminders wait until you have written recently. Still being rolled out |
+| **WeChat** | Scan a code in WeChat | No | Tencent's official bot service. The bot can only *answer*: about ten replies within a day of your last message, so reminders wait until you have written recently. Still being rolled out: if WeChat says your account does not support the feature, it is not open to you yet |
 
 All three connect outbound, so none of them needs a public IP.
 
