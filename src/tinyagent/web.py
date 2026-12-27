@@ -91,6 +91,35 @@ def urls(cfg: Config) -> list[str]:
     return out
 
 
+# Shown to a browser that is not signed in. No script: the form puts the token in the
+# address, where the server trades it for a cookie, exactly as the access link does.
+SIGN_IN = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinyagent</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f6f3; color: #1b1d22;
+         font: 15px/1.55 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { width: min(440px, calc(100vw - 32px)); background: #fff; border: 1px solid #e4e4df; border-radius: 14px; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 6px; } p { margin: 0 0 12px; color: #5b616b; }
+  code { display: block; padding: 9px 12px; border-radius: 10px; background: #efefea; color: #1b1d22; margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  input { width: 100%; box-sizing: border-box; min-height: 42px; padding: 8px 11px; border: 1px solid #c9cac4; border-radius: 10px; font: inherit; }
+  button { margin-top: 12px; min-height: 42px; padding: 8px 16px; border: 0; border-radius: 10px; background: #4338ca; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { body { background: #0f1115; color: #eceef2; } main { background: #181b21; border-color: #2a2f38; }
+    p { color: #a3acba; } code { background: #232831; color: #eceef2; } input { background: #11141a; color: #eceef2; border-color: #3a404b; } }
+</style></head><body><main>
+<h1>Sign in to tinyagent · 登录 tinyagent</h1>
+<p>This browser is not signed in to this agent. On the machine where it runs, get its private link with:</p>
+<p lang="zh-CN">这个浏览器还没有登录这个 agent。在运行它的机器上执行下面的命令，获取它的私密链接：</p>
+<code>{command}</code>
+<p>Open that link, or paste the part after <b>token=</b> here. · <span lang="zh-CN">打开那个链接，或把 <b>token=</b> 后面的部分粘贴到这里。</span></p>
+<form method="get" action="/"><label for="token">Token · 口令</label>
+<input id="token" name="token" type="password" autocomplete="off" required>
+<button type="submit">Sign in · 登录</button></form>
+</main></body></html>
+"""
+
+
 class Hub:
     """What the page needs from the running agent.
 
@@ -125,6 +154,7 @@ class Hub:
             "settings": settings,
             "saved": saved,
             "mail": mail_state,
+            "admin": instances.name_of(cfg.home) == instances.MAIN,
             "instances": [{k: i[k] for k in ("name", "port", "running", "current")}
                           for i in instances.list_instances(cfg.home)],
             "overview": self.overview(),
@@ -276,6 +306,21 @@ class Hub:
             new_token = token(load_config(instances.home_of(made["name"])))
             return {"name": made["name"], "service": made["service"],
                     "url": f"http://{host}:{made['port']}/?token={new_token}"}
+        elif action == "instance-open":
+            # The first agent is the machine's admin page: whoever holds its link can already
+            # start and stop the others, so it may also let them in. The others cannot.
+            if instances.name_of(cfg.home) != instances.MAIN:
+                raise ValueError("only the main agent's page can open the others")
+            name = instances.clean_name(str(body.get("name", "")))
+            home = instances.home_of(name)
+            if not (home / "config.toml").exists():
+                raise ValueError("no such agent")
+            if not instances.is_running(home):
+                raise ValueError("that agent is not running")
+            other = load_config(home)
+            host = str(body.get("_host") or "127.0.0.1").rsplit(":", 1)[0]
+            log.info("opening the page of agent %s from the main page", name)
+            return {"url": f"http://{host}:{other.web.port}/?token={token(other)}"}
         elif action == "instance-remove":
             name = str(body.get("name", ""))
             if instances.home_of(instances.clean_name(name)) == cfg.home:
@@ -305,6 +350,8 @@ def make_handler(hub: Hub, tok: str):
     # Browsers share cookies between ports of one host, so each agent on a machine
     # needs its own cookie name or opening one page would sign the other out.
     cookie = f"{COOKIE}_{hub.cfg.web.port}"
+    name = instances.name_of(hub.cfg.home)
+    command = "tinyagent web" if name == instances.MAIN else f"tinyagent -i {name} web"
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "tinyagent"
@@ -348,9 +395,12 @@ def make_handler(hub: Hub, tok: str):
                     self._send(403, b"Wrong token. Run `tinyagent web` for the current address.\n", "text/plain")
                 return
             if not self._authed():
-                self._send(401, b"This page needs its access link. Run `tinyagent web` on the machine "
-                                b"where tinyagent is installed and open the address it prints.\n",
-                           "text/plain; charset=utf-8")
+                if url.path == "/":
+                    self._send(401, SIGN_IN.replace("{command}", command).encode(), "text/html; charset=utf-8")
+                else:
+                    self._send(401, b"This page needs its access link. Run `tinyagent web` on the machine "
+                                    b"where tinyagent is installed and open the address it prints.\n",
+                               "text/plain; charset=utf-8")
                 return
             try:
                 if url.path == "/":

@@ -716,7 +716,8 @@ def test_web_listen_addresses(env, monkeypatch):
 def test_web_requires_the_token(ui):
     import urllib.request
     call, cfg, store, tok, base = ui
-    assert call("/", cookie=False)[0] == 401
+    status, page = call("/", cookie=False)
+    assert status == 401 and "Sign in" in page and "tinyagent web" in page and tok not in page
     assert call("/api/state", cookie=False)[0] == 401
     assert call("/?token=wrong", cookie=False)[0] == 403
     assert call("/api/settings", {"changes": {}}, cookie=False)[0] == 403
@@ -1089,7 +1090,7 @@ def test_cli_instance_option_selects_the_home(fake_home, capsys, monkeypatch):
     assert "main" in listing and "ann" in listing
 
 
-def test_web_can_add_and_remove_an_instance(fake_home, tmp_path):
+def test_web_can_add_and_remove_an_instance(fake_home, tmp_path, monkeypatch):
     from tinyagent import web
     tmp, calls = fake_home
     cfg = load_config(tmp / ".tinyagent")
@@ -1101,6 +1102,21 @@ def test_web_can_add_and_remove_an_instance(fake_home, tmp_path):
     listed = hub.state()["instances"]
     assert [(i["name"], i["current"]) for i in listed] == [("main", True), ("ann", False)]
     assert "token" not in json.dumps(listed)                                   # never listed afterwards
+    # The main page is the machine's admin page and can let its holder into the others; not the reverse.
+    from tinyagent import instances
+    with pytest.raises(ValueError):
+        hub.act("instance-open", {"name": "ann"})                              # not running
+    monkeypatch.setattr(instances, "is_running", lambda home: True)
+    assert hub.act("instance-open", {"name": "ann", "_host": "box:8787"})["url"] == \
+        f"http://box:{other.web.port}/?token={web.token(other)}"
+    assert hub.state()["admin"] is True
+    theirs = web.Hub(other, Store(other.db_path), {})
+    assert theirs.state()["admin"] is False
+    for name in ("main", "ann", "nobody"):
+        with pytest.raises(ValueError):
+            theirs.act("instance-open", {"name": name})
+    with pytest.raises(ValueError):
+        hub.act("instance-open", {"name": "nobody"})
     with pytest.raises(ValueError):
         hub.act("instance-remove", {"name": "main"})
     hub.act("instance-remove", {"name": "ann"})

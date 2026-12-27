@@ -612,7 +612,7 @@ async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", body: JSON.stringify(body),
     headers: {"Content-Type": "application/json", "X-Tinyagent": "1"}};
   const res = await fetch(path, opt);
-  if (res.status === 401) { document.body.textContent = await res.text(); throw new Error("401"); }
+  if (res.status === 401) { location.reload(); throw new Error("401"); }   // signed out: the server shows its sign-in page
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
@@ -933,11 +933,14 @@ function drawModel(s) {
   $("model-health").replaceChildren(...modelRows(s));
 }
 function drawInstSwitch(s) {
-  const sel = $("inst"); sel.classList.toggle("hide", s.instances.length < 2);
-  sel.replaceChildren(...s.instances.map(i => {
+  // The main agent's page is the machine's admin page and can enter the others; theirs only lead back to it.
+  const cur = s.instances.find(i => i.current), list = s.admin ? s.instances : s.instances.filter(i => i.current || i.name === "main");
+  const sel = $("inst"); sel.classList.toggle("hide", list.length < 2);
+  sel.replaceChildren(...list.map(i => {
     const o = el("option", "", t("inst_go", i.name) + (i.running ? "" : t("inst_stopped")));
-    o.value = String(i.port); o.selected = i.current; o.disabled = !i.running && !i.current; return o;
+    o.value = i.name; o.dataset.port = i.port; o.selected = i.current; o.disabled = !i.running && !i.current; return o;
   }));
+  sel.dataset.current = cur ? cur.name : "";
   sel.setAttribute("aria-label", t("inst_title"));
 }
 
@@ -1118,7 +1121,14 @@ document.querySelectorAll("#lang button").forEach(b => b.addEventListener("click
   lang = b.dataset.l; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; lastWxQr = ""; mailSig = ""; openEd.clear(); go(page); refresh();
 }));
 window.addEventListener("hashchange", () => go(location.hash.slice(1)));
-$("inst").addEventListener("change", e => { location.href = location.protocol + "//" + location.hostname + ":" + e.target.value + "/"; });
+$("inst").addEventListener("change", async e => {
+  const sel = e.target, opt = sel.selectedOptions[0];
+  try {
+    // Entering another agent needs its own sign-in, which the main page can supply; going back to main relies on this browser's earlier sign-in there.
+    location.href = state.admin ? (await api("/api/instance-open", {name: opt.value})).url
+                                : location.protocol + "//" + location.hostname + ":" + opt.dataset.port + "/";
+  } catch (err) { oops(err); sel.value = sel.dataset.current; }
+});
 $("sess-q").addEventListener("input", () => { if (sessData) drawSessionBody(); });
 $("chats-more").addEventListener("click", () => { showAllChats = !showAllChats; if (state) drawChats(state); });
 $("mail-add-account").addEventListener("click", () => { if (!openEd.has("a:new")) addEditor("mail-accounts", accountEditor({host: "imap.gmail.com", folder: "INBOX"}, true)); });
