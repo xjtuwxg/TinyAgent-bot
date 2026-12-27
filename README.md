@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.11%2B-3776ab" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/license-MIT-2dd4bf" alt="MIT license">
-  <img src="https://img.shields.io/badge/code-~1500%20lines-4f46e5" alt="about 1500 lines">
+  <img src="https://img.shields.io/badge/code-~4000%20lines-4f46e5" alt="about 4000 lines">
 </p>
 
 <p align="center"><a href="https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/README.zh-CN.md">中文文档</a></p>
@@ -24,8 +24,8 @@
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
 - 📧 **Email in** — school emails summarised into your family group, with reminders for the deadlines ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
-- 🖥️ **A settings page** — link WhatsApp, pick chats, set permissions and email from your browser, over localhost, SSH or Tailscale
-- 🔒 **No public IP** — joins WhatsApp as a linked device over an outbound connection, so the host can sit behind Tailscale or NAT
+- 🖥️ **A settings page** — link your messaging apps, pick chats, set permissions and email from your browser, over localhost, SSH or Tailscale
+- 🔒 **No public IP** — every channel connects outbound, so the host can sit behind Tailscale or NAT
 - 🔑 **No API keys** — drives the `claude` and `codex` CLIs with their own subscription login, and falls back from one to the other
 - 📦 **One directory of state** — copy `~/.tinyagent` to move the agent to another machine
 
@@ -56,6 +56,9 @@ tinyagent run
 ```
 
 Then open the **Message yourself** chat in WhatsApp and say hello.
+
+Prefer Telegram or WeChat, or a browser to a terminal? Skip `tinyagent login`: start
+`tinyagent run`, open the page `tinyagent web` points to, and do the linking there.
 
 Keep it running as a service:
 
@@ -126,6 +129,10 @@ docker compose up -d
 For Claude, put `CLAUDE_CODE_OAUTH_TOKEN=<output of claude setup-token>` in `.env`.
 Everything stateful lives in `./state`.
 
+The settings page is published on the host's own `127.0.0.1:8787`; get its link with
+`docker compose exec tinyagent tinyagent web`. Separate agents (`tinyagent instance add`) are
+not available inside one container — run a second container with its own `state` directory.
+
 ## Using it
 
 Just talk. Memory and reminders work in plain language; commands are there when you want them.
@@ -157,10 +164,12 @@ the next message starts a fresh context on its own (`auto_new_hours` in `config.
 ## How it works
 
 ```
-WhatsApp on your phone ──(WhatsApp servers)──▶ tinyagent  (linked device, outbound only)
-                                                 │  SQLite: transcript, memories, tasks
-                                                 ├─▶ claude -p …      one CLI call per reply
-                                                 └─▶ codex exec …     tools write back over MCP
+WhatsApp ─┐                                    ┌─ settings page (localhost / SSH / Tailscale)
+Telegram ─┼─(their servers)─▶  tinyagent  ◀────┤
+WeChat   ─┘   outbound only        │           └─ mailbox (IMAP)
+                                   │  SQLite: transcript, memories, tasks
+                                   ├─▶ claude -p …      one CLI call per reply
+                                   └─▶ codex exec …     tools write back over MCP
 ```
 
 Each reply is one stateless CLI call. tinyagent keeps the transcript itself and replays the

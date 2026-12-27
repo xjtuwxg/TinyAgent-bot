@@ -5,7 +5,12 @@ services:
     restart: unless-stopped
     volumes:
       - ./state:/state
+    ports:
+      # The settings page, on the host's own loopback only. It still needs its
+      # access token: `docker compose exec tinyagent tinyagent web`.
+      - "127.0.0.1:8787:8787"
     environment:
+      TINYAGENT_WEB_LISTEN: "0.0.0.0"
       TZ: ${TZ:-America/Chicago}
       # Optional: a Claude subscription token from `claude setup-token`.
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}

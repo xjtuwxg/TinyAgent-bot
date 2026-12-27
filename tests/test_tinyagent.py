@@ -508,6 +508,19 @@ def ui(env):
     server.shutdown()
 
 
+def test_web_listen_addresses(env, monkeypatch):
+    from tinyagent import web
+    cfg = env[0]
+    monkeypatch.setattr(web, "tailscale_ip", lambda: "100.64.0.9")
+    for listen, expected in (("127.0.0.1", ["127.0.0.1"]), ("local", ["127.0.0.1"]),
+                             ("tailscale", ["127.0.0.1", "100.64.0.9"]), ("0.0.0.0", ["0.0.0.0"]),
+                             ("192.168.1.5", ["127.0.0.1", "192.168.1.5"])):
+        cfg.web.listen = listen
+        assert web.addresses(cfg) == expected
+    monkeypatch.setenv("TINYAGENT_WEB_LISTEN", "0.0.0.0")
+    assert load_config(cfg.home).web.listen == "0.0.0.0"
+
+
 def test_web_requires_the_token(ui):
     import urllib.request
     call, cfg, store, tok, base = ui

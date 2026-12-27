@@ -75,6 +75,8 @@ def addresses(cfg: Config) -> list[str]:
         return ["127.0.0.1"] + ([ip] if ip else [])
     if listen in ("local", "localhost", ""):
         return ["127.0.0.1"]
+    if listen in ("0.0.0.0", "all"):   # inside a container, where the port mapping decides who can reach it
+        return ["0.0.0.0"]
     return [listen] if listen == "127.0.0.1" else ["127.0.0.1", listen]
 
 

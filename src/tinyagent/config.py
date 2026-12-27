@@ -263,6 +263,8 @@ def load_config(home: Path | None = None) -> Config:
     # Environment overrides, mostly for Docker.
     if os.environ.get("TINYAGENT_BACKEND"):
         cfg.backend = os.environ["TINYAGENT_BACKEND"]
+    if os.environ.get("TINYAGENT_WEB_LISTEN"):
+        cfg.web.listen = os.environ["TINYAGENT_WEB_LISTEN"]
     if os.environ.get("TINYAGENT_TELEGRAM_TOKEN"):
         cfg.telegram.token, cfg.telegram.enabled = os.environ["TINYAGENT_TELEGRAM_TOKEN"], True
     if os.environ.get("TINYAGENT_MAIL_PASSWORD"):

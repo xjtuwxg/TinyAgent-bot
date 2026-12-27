@@ -168,6 +168,9 @@ Tell the person, briefly and in their language:
   address contains a private token; tell them to keep it to themselves. On a remote machine,
   `tinyagent web --listen tailscale` (then restart the service) serves it to their own
   Tailscale devices.
+- If someone else in the household should have an agent of their own (their own WhatsApp or
+  Telegram, nothing shared with this one): `tinyagent instance add <name>`, or the "Agents for
+  other people" card on the settings page. Do not create one unless they ask.
 - How to see what it is doing: the log command from step 5, and `tinyagent sessions`.
 - By default the model can search the web and read files but not change anything on this
   machine. That is deliberate.

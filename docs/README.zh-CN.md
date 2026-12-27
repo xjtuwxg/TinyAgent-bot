@@ -2,7 +2,7 @@
 
 [English](../README.md)
 
-一个很小的私人 agent：你在手机上用 **WhatsApp** 跟它说话，它在你自己的 Linux 机器上，
+一个很小的私人 agent：你在手机上用 **WhatsApp、Telegram 或微信** 跟它说话，它在你自己的机器上，
 用你已有的 **Claude / Codex 订阅**（通过官方 CLI 的登录态，不需要 API key）来回答。
 
 - 问答、联网搜索、看图
@@ -11,18 +11,20 @@
 - **共享会话**：两个人（或一个群）共用同一份对话记录、记忆和任务，谁说了什么都记着
 - **邮件摘要**：把学校邮件总结后发到家庭群，并为截止日期自动建提醒（[设置方法](email.zh-CN.md)）
 - **设置页面**：在浏览器里扫码关联、选择聊天、设置权限和邮件，可通过本机、SSH 或 Tailscale 访问
-- **不需要公网 IP**：以“已关联设备”的方式连上 WhatsApp，只有出站连接，机器躲在 Tailscale / NAT 后面即可
+- **不需要公网 IP**：所有聊天软件都是出站连接，机器躲在 Tailscale / NAT 后面即可
 - 所有状态在一个目录里，拷走就能迁移
 
-约 1500 行 Python，依赖只有 `neonize`（WhatsApp 协议）和 `croniter`。
+约 4000 行 Python，依赖只有 `neonize`（WhatsApp 协议）和 `croniter`；Telegram、微信、网页和邮件都只用标准库。
 
 ## 工作方式
 
 ```
-手机 WhatsApp ──(WhatsApp 服务器)──▶ tinyagent（已关联设备，出站连接）
-                                        │  SQLite：对话 / 记忆 / 任务
-                                        ├─▶ claude -p …     每条回复起一次 CLI
-                                        └─▶ codex exec …    工具通过 MCP 回写 SQLite
+WhatsApp ─┐                                   ┌─ 设置页面（本机 / SSH / Tailscale）
+Telegram ─┼─(各自的服务器)─▶  tinyagent  ◀────┤
+微信     ─┘    只有出站连接       │           └─ 邮箱（IMAP）
+                                  │  SQLite：对话 / 记忆 / 任务
+                                  ├─▶ claude -p …     每条回复起一次 CLI
+                                  └─▶ codex exec …    工具通过 MCP 回写 SQLite
 ```
 
 每次回复是一次无状态的 CLI 调用：tinyagent 自己保存对话，把最近的记录、记忆和任务列表
@@ -130,9 +132,15 @@ docker compose run --rm tinyagent login --phone 13125550123
 docker compose up -d
 ```
 
-所有状态都在 `./state`，迁移时停掉容器、把这个目录拷到新机器即可（WhatsApp 的关联也在里面）。
+所有状态都在 `./state`，迁移时停掉容器、把这个目录拷到新机器即可（各聊天软件的关联也在里面）。
 
-## 在 WhatsApp 里怎么用
+设置页面发布在宿主机自己的 `127.0.0.1:8787`，链接用 `docker compose exec tinyagent tinyagent web` 获取。
+同一个容器里不支持多实例（`tinyagent instance add`），需要的话再起一个容器，用另一个 `state` 目录。
+
+## 怎么用
+
+下面以 WhatsApp 为例；Telegram 和微信的命令完全相同，关联方式见上面的“支持的聊天软件”。
+这些开关也都可以在设置页面上点，不必发命令。
 
 **用你自己的号码（最简单）**：关联后，打开 WhatsApp 里“给自己发消息”的那个对话，直接说话就行。
 回复带 `🤖` 前缀。
