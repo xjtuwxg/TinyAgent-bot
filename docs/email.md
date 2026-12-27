@@ -19,11 +19,20 @@ school ──▶ your inbox ──(forwarding filter)──▶ agent's mailbox �
 ## Steps (Gmail)
 
 1. **Create a Gmail account for the agent.** Turn on 2-Step Verification, then create an
-   *app password* at <https://myaccount.google.com/apppasswords>.
-2. **Forward school mail to it.** In each parent's Gmail: Settings → *Forwarding and POP/IMAP*
-   → *Add a forwarding address* (Gmail emails a confirmation code to the agent's mailbox).
-   Then Settings → *Filters* → *Create a new filter*, `From: @yourschool.org`, action
-   *Forward it to* the agent's address.
+   *app password* at <https://myaccount.google.com/apppasswords>. It is a 16-letter code shown
+   once, **not the account's login password** — the login password fails with
+   `AUTHENTICATIONFAILED`. If the page is unavailable, 2-Step Verification is usually still off.
+2. **Forward school mail to it.** In each parent's Gmail, in a desktop browser (the phone app
+   has no such settings):
+   - Settings → *Forwarding and POP/IMAP* → *Add a forwarding address*, enter the agent's
+     address. Gmail emails a confirmation to the agent's mailbox; sign in there and confirm.
+   - Leave *Disable forwarding* selected on that page — *Forward a copy of incoming mail*
+     forwards everything.
+   - Click *Show search options* in the search box, put `@yourschool.org` in *From* (join
+     several with `OR`), *Create filter*, tick *Forward it to* and choose the agent's address.
+
+   Filters apply to new mail only. You can also forward a single email by hand; the summary
+   then shows you as the sender.
 3. **Configure tinyagent.** Add to `~/.tinyagent/config.toml`, then `chmod 600` the file:
 
    ```toml
@@ -40,6 +49,9 @@ school ──▶ your inbox ──(forwarding filter)──▶ agent's mailbox �
 6. **Restart:** `systemctl --user restart tinyagent`.
 
 Only mail arriving after the first check is posted; the existing mailbox is not replayed.
+To try it, send the agent's mailbox a test email with a date in it: a summary should reach the
+chat within a few minutes. Progress is stored in the database, so restarts neither lose nor
+repeat mail.
 `/mail off` stops posting, `/mail` shows the state.
 
 ## What is posted
