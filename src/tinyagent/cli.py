@@ -238,21 +238,49 @@ def cmd_mcp(args) -> None:
     serve(load_config(), args.conv, args.actor)
 
 
+def cmd_guide(args) -> None:
+    """Print the installation guide written for a coding agent to follow."""
+    from importlib.resources import files
+    print(files("tinyagent").joinpath("guide.md").read_text(encoding="utf-8"))
+
+
 def cmd_service(args) -> None:
+    """Print or install what keeps `tinyagent run` alive: systemd on Linux, launchd on macOS."""
     cfg = load_config()
     exe = shutil.which("tinyagent") or f"{sys.executable} -m tinyagent"
-    unit = UNIT.format(exe=exe, home=cfg.home, path=os.environ.get("PATH", ""))
-    target = Path.home() / ".config/systemd/user/tinyagent.service"
+    path = os.environ.get("PATH", "")
+    if sys.platform == "darwin":
+        import plistlib
+        label = "com.tinyagent.agent"
+        log_file = str(cfg.home / "tinyagent.log")
+        content = plistlib.dumps({
+            "Label": label,
+            "ProgramArguments": exe.split() + ["run"],
+            "EnvironmentVariables": {"PATH": path, "TINYAGENT_HOME": str(cfg.home)},
+            "RunAtLoad": True,
+            "KeepAlive": True,
+            "ThrottleInterval": 10,
+            "StandardOutPath": log_file,
+            "StandardErrorPath": log_file,
+        }).decode()
+        target = Path.home() / f"Library/LaunchAgents/{label}.plist"
+        howto = (f"Start it with:\n  launchctl bootstrap gui/$(id -u) {target}\n"
+                 f"Stop it with:\n  launchctl bootout gui/$(id -u)/{label}\n"
+                 f"Logs: tail -f {log_file}")
+    else:
+        content = UNIT.format(exe=exe, home=cfg.home, path=path)
+        target = Path.home() / ".config/systemd/user/tinyagent.service"
+        howto = ("Start it with:\n"
+                 "  systemctl --user daemon-reload && systemctl --user enable --now tinyagent\n"
+                 "  sudo loginctl enable-linger $USER   # keep it running after logout\n"
+                 "Logs: journalctl --user-unit tinyagent -f")
     if not args.install:
-        print(unit)
+        print(content)
         print(f"# `tinyagent service --install` writes this to {target}", file=sys.stderr)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(unit)
-    print(f"Wrote {target}\nStart it with:\n"
-          "  systemctl --user daemon-reload && systemctl --user enable --now tinyagent\n"
-          "  sudo loginctl enable-linger $USER   # keep it running after logout\n"
-          "Logs: journalctl --user-unit tinyagent -f")
+    target.write_text(content)
+    print(f"Wrote {target}\n{howto}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -284,7 +312,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("-n", "--messages", type=int, default=20, help="how many recent messages")
     p.add_argument("--full", action="store_true", help="do not shorten long messages")
     p.set_defaults(fn=cmd_show)
-    p = sub.add_parser("service", help="print or install a systemd user unit")
+    sub.add_parser("guide", help="print the install guide for a coding agent to follow").set_defaults(fn=cmd_guide)
+    p = sub.add_parser("service", help="print or install the background service (systemd / launchd)")
     p.add_argument("--install", action="store_true")
     p.set_defaults(fn=cmd_service)
     p = sub.add_parser("mcp", help="(internal) MCP tool server spawned by the backend CLI")

@@ -28,7 +28,22 @@
 - 🔑 **No API keys** — drives the `claude` and `codex` CLIs with their own subscription login, and falls back from one to the other
 - 📦 **One directory of state** — copy `~/.tinyagent` to move the agent to another machine
 
-## Quick start
+## Install with your agent
+
+Already use Claude Code or Codex? Paste this into it and let it do the work:
+
+```text
+Install and set up tinyagent (the PyPI package tinyagent-bot) on this machine.
+Run `uvx tinyagent-bot guide` (install uv first if it is missing) and follow the
+guide it prints, step by step. Stop and tell me whenever something needs me:
+signing in, a WhatsApp pairing code, or a password.
+```
+
+It installs the package, checks the model, links WhatsApp with a code you type on your phone,
+and sets up the background service. The guide it follows is
+[`src/tinyagent/guide.md`](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/src/tinyagent/guide.md).
+
+## Manual install
 
 You need Python 3.11+ and at least one logged-in CLI (`claude` or `codex`).
 

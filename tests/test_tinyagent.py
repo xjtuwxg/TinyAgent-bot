@@ -437,6 +437,26 @@ def test_toolless_requests_build_restricted_commands(env, monkeypatch):
     assert " --mcp-config" not in claude and "--tools " in claude and "WebSearch" not in claude
 
 
+def test_guide_and_service_commands(env, capsys, monkeypatch):
+    import plistlib
+    from tinyagent import cli
+    cfg = env[0]
+    monkeypatch.setenv("TINYAGENT_HOME", str(cfg.home))
+    cli.main(["guide"])
+    guide = capsys.readouterr().out
+    for needle in ("uv tool install", "tinyagent login --phone", "Never handle secrets", "## Upgrade"):
+        assert needle in guide
+
+    monkeypatch.setattr(cli.sys, "platform", "linux")
+    cli.main(["service"])
+    assert "ExecStart=" in capsys.readouterr().out
+    monkeypatch.setattr(cli.sys, "platform", "darwin")
+    cli.main(["service"])
+    plist = plistlib.loads(capsys.readouterr().out.encode())
+    assert plist["ProgramArguments"][-1] == "run" and plist["KeepAlive"] is True
+    assert plist["EnvironmentVariables"]["TINYAGENT_HOME"] == str(cfg.home)
+
+
 def test_split_text():
     assert split_text("a" * 10, 100) == ["a" * 10]
     parts = split_text("line\n" * 2000, 3500)

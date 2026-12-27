@@ -27,7 +27,21 @@
 每次回复是一次无状态的 CLI 调用：tinyagent 自己保存对话，把最近的记录、记忆和任务列表
 拼进提示词。所以同一个会话可以随时在 claude 和 codex 之间切换，一个失败了会自动换另一个。
 
-## 安装
+## 让 agent 帮你装
+
+已经在用 Claude Code 或 Codex？把下面这段话粘贴给它：
+
+```text
+帮我在这台机器上安装并配置 tinyagent（PyPI 包名 tinyagent-bot）。
+先运行 `uvx tinyagent-bot guide`（没有 uv 就先安装），然后严格按它打印的指南一步步做。
+凡是需要我本人操作的地方（登录账号、WhatsApp 配对码、输入密码），停下来告诉我。
+```
+
+它会安装软件、检查模型、用一个你在手机上输入的配对码关联 WhatsApp，并配好后台服务。
+它遵循的指南是
+[`src/tinyagent/guide.md`](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/src/tinyagent/guide.md)。
+
+## 手动安装
 
 需要 Python ≥ 3.11，以及至少一个已登录的 CLI：
 
