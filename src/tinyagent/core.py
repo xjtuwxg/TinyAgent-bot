@@ -107,6 +107,28 @@ class App:
         """Can a message be delivered to this chat right now?"""
         return self._connected(chat_id)
 
+    def notify_owner(self, text: str, key: str = "", every: float = 86400) -> bool:
+        """Tell the owner something about the agent itself, at most once per `every` seconds per key."""
+        if key and self.store.kv_get(f"told:{key}", max_age=every) is not None:
+            return False
+        chats = [c for c in self._owner_chats() if self.online(c)]
+        for chat_id in chats:
+            try:
+                self.send(chat_id, text)
+            except Exception as exc:
+                log.warning("could not notify %s: %s", chat_id, exc)
+        if chats and key:
+            self.store.kv_set(f"told:{key}", "1")
+        return bool(chats)
+
+    def report_model_problems(self) -> None:
+        for name, problem in list(backends.model_problems.items()):
+            self.notify_owner(
+                f"⚠️ The {name} model “{problem['model']}” set in my settings no longer works "
+                f"({problem['error']}). I am answering with {name}'s default model instead. "
+                "Clear or change the model name on the settings page to stop this notice.",
+                key=f"model:{name}:{problem['model']}")
+
     def reachable(self, conv_id: int) -> list[str]:
         """Enabled chats of a conversation whose channel is online right now."""
         return [c["chat_id"] for c in self.store.chats_of(conv_id) if self._connected(c["chat_id"])]
@@ -276,6 +298,7 @@ class App:
                     self.broadcast(conv_id, reply)
                 else:
                     self.send(chat_id, reply)
+                self.report_model_problems()   # after the answer, so the answer comes first
                 return reply
             finally:
                 self._typing(chat_id, False)

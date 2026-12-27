@@ -14,6 +14,8 @@ from tinyagent.store import Store
 
 @pytest.fixture
 def env(tmp_path):
+    from tinyagent import backends
+    backends.model_problems.clear()
     cfg = load_config(tmp_path)
     cfg.backend, cfg.reply_prefix, cfg.timezone = "echo", "", "America/Chicago"
     store = Store(cfg.db_path)
@@ -1130,6 +1132,110 @@ def test_router_picks_the_channel_by_chat_id():
     assert router.owner_chats() == ["owner"]                       # only from channels that are online
     with pytest.raises(RuntimeError):
         router.send("wx:1", "c")
+
+
+def test_a_retired_model_falls_back_to_the_default(env, monkeypatch):
+    from tinyagent import backends
+    cfg, store, app, sent = env
+    cfg.backend, cfg.codex.model = "codex", "gpt-retired"
+    monkeypatch.setattr(backends, "available", lambda cfg_: ["codex"])
+    backends.model_problems.clear()
+    calls = []
+
+    def fake_codex(cfg_, req):
+        calls.append(req.default_model)
+        if not req.default_model:
+            raise backends.BackendError("The model gpt-retired does not exist")
+        return "hello from the default model"
+
+    monkeypatch.setitem(backends.RUNNERS, "codex", fake_codex)
+    app.handle(me("hi"))
+    assert calls == [False, True]                                  # tried as set, then without the name
+    assert sent[0][1] == "hello from the default model"            # the person still gets an answer…
+    assert sent[1][0] == "owner" and "gpt-retired" in sent[1][1] and "default model" in sent[1][1]   # …and is told
+    app.handle(me("again"))
+    assert len(sent) == 3                                          # told once, not on every message
+    assert backends.model_problems["codex"]["model"] == "gpt-retired"
+
+    def dead(cfg_, req):                                           # not the model's fault: report the real error
+        raise backends.BackendError("Not logged in")
+
+    monkeypatch.setitem(backends.RUNNERS, "codex", dead)
+    with pytest.raises(backends.BackendError, match="Not logged in"):
+        backends.run(cfg, "codex", backends.Request("s", "p", 0, "t"))
+    cfg.codex.model = ""
+    monkeypatch.setitem(backends.RUNNERS, "codex", lambda c, r: "fine")
+    backends.model_problems.clear()
+
+
+def test_codex_errors_are_reported_as_a_sentence(env, monkeypatch):
+    import subprocess
+    from tinyagent import backends
+    cfg = env[0]
+    events = "\n".join([
+        '{"type":"thread.started","thread_id":"t"}',
+        '{"type":"error","message":"Model metadata not found. Defaulting to fallback metadata."}',
+        '{"type":"turn.failed","error":{"message":"The model is not supported when using Codex with a ChatGPT account."}}',
+    ])
+    monkeypatch.setattr(backends, "_run", lambda cmd, stdin, cfg_: subprocess.CompletedProcess(cmd, 1, events, ""))
+    with pytest.raises(backends.BackendError) as caught:
+        backends.run_codex(cfg, backends.Request("s", "p", 0, "t"))
+    assert str(caught.value) == "The model is not supported when using Codex with a ChatGPT account."
+
+
+def test_health_check_tells_the_owner_about_changes(env, monkeypatch):
+    from tinyagent import backends
+    from tinyagent.health import Health
+    cfg, store, app, sent = env
+    monkeypatch.setattr(backends, "available", lambda cfg_: ["claude", "codex"])
+    working = {"claude": True, "codex": True}
+
+    def runner(name):
+        def go(cfg_, req):
+            assert req.tools is False
+            if not working[name]:
+                raise backends.BackendError("Not logged in · Please run /login")
+            return "OK"
+        return go
+
+    monkeypatch.setitem(backends.RUNNERS, "claude", runner("claude"))
+    monkeypatch.setitem(backends.RUNNERS, "codex", runner("codex"))
+    health = Health(app)
+    assert all(s["ok"] for s in health.check().values()) and sent == []     # all well: say nothing
+
+    working["claude"] = False
+    health.check()
+    assert len(sent) == 1 and sent[0][0] == "owner"
+    assert "claude has stopped answering" in sent[0][1] and "using codex meanwhile" in sent[0][1]
+    health.check()
+    assert len(sent) == 1                                                   # no nagging while it stays down
+    assert health.state()["claude"]["ok"] is False
+
+    working["codex"] = False
+    health.check()
+    assert "cannot answer until this is fixed" in sent[-1][1] and "codex login" in sent[-1][1]
+    working.update(claude=True, codex=True)
+    health.check()
+    assert [m[1] for m in sent[-2:]] == ["✅ claude is answering again.", "✅ codex is answering again."]
+
+
+def test_failed_task_is_reported_once(env, monkeypatch):
+    from tinyagent import backends
+    cfg, store, app, sent = env
+    app.handle(me("hi"))
+    conv = store.chat("me")["conv_id"]
+    sent.clear()
+
+    def boom(*a, **k):
+        raise backends.BackendError("quota")
+
+    monkeypatch.setattr(backends, "complete", boom)
+    tid = store.add_task(conv, "Xiao", "agent", "morning news digest", "", time.time() - 1)
+    scheduler = Scheduler(app)
+    scheduler.tick()
+    assert len(sent) == 1 and sent[0][0] == "owner" and f"#{tid}" in sent[0][1] and "morning news" in sent[0][1]
+    scheduler.tick(now=time.time() + 120)                                   # the retry fails too: no second notice
+    assert len(sent) == 1
 
 
 def test_split_text():

@@ -219,6 +219,7 @@
   <section class="card">
     <h2 data-t="model_title"></h2>
     <p class="lead" id="model-lead"></p>
+    <div id="model-health"></div>
     <label for="backend" data-t="backend"></label>
     <select id="backend"></select>
     <div class="two">
@@ -322,6 +323,7 @@ const T = {
     k_self: "Your private chat with the agent", k_group: "Group", k_person: "Person", forget: "Remove",
     more: "Show {0} more", less: "Show fewer", no_chats: "Connect a messaging app first; your chats appear here.",
     model_title: "Model and permissions", model_lead_ok: "Installed here: {0}.", model_lead_no: "Neither claude nor codex is installed and signed in on this machine.",
+    h_ok: "{0}: answering (checked {1})", h_bad: "{0}: not answering — {1}", h_model: "{0}: the model “{1}” set here no longer works; using the default model instead.",
     model_claude: "Claude model", model_codex: "Codex model", model_default: "the CLI's default",
     model_claude_hint: "For example sonnet, opus or haiku, or a full model id. Empty uses the claude command's own default.",
     model_codex_hint: "A model name your ChatGPT plan offers. Empty uses the codex command's own default.",
@@ -390,6 +392,7 @@ const T = {
     k_self: "你和它的私聊", k_group: "群", k_person: "联系人", forget: "移除",
     more: "再显示 {0} 个", less: "收起", no_chats: "先连接一个聊天软件，你的聊天会出现在这里。",
     model_title: "模型与权限", model_lead_ok: "本机已安装：{0}。", model_lead_no: "这台机器上没有安装并登录 claude 或 codex。",
+    h_ok: "{0}：正常（检查于 {1}）", h_bad: "{0}：无法回答 — {1}", h_model: "{0}：这里设置的模型“{1}”已不可用，正在改用默认模型。",
     model_claude: "Claude 使用的模型", model_codex: "Codex 使用的模型", model_default: "命令行的默认值",
     model_claude_hint: "例如 sonnet、opus、haiku，或完整的模型编号。留空则用 claude 命令自己的默认模型。",
     model_codex_hint: "填你的 ChatGPT 套餐里可用的模型名。留空则用 codex 命令自己的默认模型。",
@@ -605,6 +608,11 @@ function drawChats(s) {
 
 function drawMeta(s) {
   $("model-lead").textContent = s.backends.installed.length ? t("model_lead_ok", s.backends.installed.join(", ")) : t("model_lead_no");
+  const hb = $("model-health"); hb.replaceChildren();
+  for (const [name, h] of Object.entries(s.backends.health || {}))
+    hb.append(el("p", "msg " + (h.ok ? "ok" : "bad"), h.ok ? t("h_ok", name, h.checked) : t("h_bad", name, h.error)));
+  for (const [name, model] of Object.entries(s.backends.model_problems || {}))
+    hb.append(el("p", "msg bad", t("h_model", name, model)));
   $("foot").textContent = t("foot", s.version);
 }
 

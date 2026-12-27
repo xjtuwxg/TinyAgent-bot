@@ -104,8 +104,11 @@ def cmd_run(args) -> None:
     scheduler.start()
     mail = MailWatcher(app)
     mail.start()  # idles until email is switched on in the settings
+    from .health import Health
+    health = Health(app)
+    health.start()
     if cfg.web.enabled:
-        web.serve(web.Hub(cfg, store, router.channels, mail))
+        web.serve(web.Hub(cfg, store, router.channels, mail, health))
     try:
         wa.run()  # the main thread belongs to WhatsApp, which also idles when switched off
     finally:

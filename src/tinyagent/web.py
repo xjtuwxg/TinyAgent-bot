@@ -97,8 +97,9 @@ class Hub:
     each offers `state()`, `known_chats()` and `connected`. `mail` may be None.
     """
 
-    def __init__(self, cfg: Config, store: Store, channels: dict | None = None, mail=None):
+    def __init__(self, cfg: Config, store: Store, channels: dict | None = None, mail=None, health=None):
         self.cfg, self.store, self.channels, self.mail = cfg, store, channels or {}, mail
+        self.health = health
         self.started = time.time()
 
     # --- reading -------------------------------------------------------------
@@ -116,7 +117,9 @@ class Hub:
         return {
             "version": __version__,
             "uptime": int(time.time() - self.started),
-            "backends": {"installed": backends.available(cfg), "order": backends.order(cfg)},
+            "backends": {"installed": backends.available(cfg), "order": backends.order(cfg),
+                         "health": self.health.state() if self.health else {},
+                         "model_problems": {n: p["model"] for n, p in backends.model_problems.items()}},
             "channels": {name: channel.state() for name, channel in self.channels.items()},
             "settings": settings,
             "saved": saved,
@@ -228,7 +231,11 @@ class Hub:
             reply, used = backends.complete(cfg, backends.Request(
                 system="Answer in one short sentence.", prompt="Say hello and name the model you are.",
                 conv_id=0, actor="test", tools=False))
-            return {"message": f"{used}: {reply[:300]}"}
+            if self.health is not None:
+                self.health.check()   # refresh what the page shows about every backend
+            problem = backends.model_problems.get(used)
+            note = f" (the model “{problem['model']}” set here did not work; this is the default model)" if problem else ""
+            return {"message": f"{used}: {reply[:300]}{note}"}
         elif action == "pair":
             if wa is None:
                 raise ValueError("WhatsApp is not running")

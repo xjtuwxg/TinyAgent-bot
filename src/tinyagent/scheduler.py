@@ -53,6 +53,9 @@ class Scheduler:
             except Exception as exc:
                 failures = task["failures"] + 1
                 log.warning("task %s failed (%s/%s): %s", task["id"], failures, MAX_FAILURES, exc)
+                if failures == 1:   # a scheduled job that silently does not happen is the worst kind
+                    self.app.notify_owner(f"⚠️ Scheduled task #{task['id']} could not run ({exc}): "
+                                          f"{task['prompt'][:120]}", key=f"task:{task['id']}", every=3600)
                 # One-off tasks retry in a minute; recurring ones wait for the next slot.
                 retry = following if task["cron"] else (now + 60 if failures < MAX_FAILURES else None)
                 self.app.store.set_task_next(task["id"], retry, failures)

@@ -8,6 +8,7 @@ what lets a conversation switch backend mid-way.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +41,8 @@ class Request:
     # False for untrusted input (e.g. incoming email): the model gets no memory
     # or task tools, no web access, and a read-only sandbox without network.
     tools: bool = True
+    # Set by `run` when a configured model is skipped: ask the CLI for its default instead.
+    default_model: bool = False
 
 
 def available(cfg: Config) -> list[str]:
@@ -90,7 +94,7 @@ def run_claude(cfg: Config, req: Request) -> str:
         ]
     else:
         cmd += ["--tools", ""]
-    if c.model:
+    if c.model and not req.default_model:
         cmd += ["--model", c.model]
     cmd += c.extra_args
     proc = _run(cmd, req.prompt, cfg)
@@ -136,7 +140,7 @@ def run_codex(cfg: Config, req: Request) -> str:
             cmd += ["--web-search", "disabled"]
         elif c.web_search:
             cmd += ["--web-search", c.web_search]
-        if c.model:
+        if c.model and not req.default_model:
             cmd += ["-m", c.model]
         for image in req.images:
             cmd += ["-i", image]
@@ -144,13 +148,26 @@ def run_codex(cfg: Config, req: Request) -> str:
         cmd.append("-")
         proc = _run(cmd, f"{req.system}\n\n---\n\n{req.prompt}", cfg)
         text = out.read_text().strip() if out.exists() else ""
+    reason = ""
     for line in reversed(proc.stdout.splitlines()):  # event stream; the answer is in `out`
         if '"turn.completed"' in line:
             log.debug("codex usage: %s", line[:300])
             break
+        if not reason and ('"turn.failed"' in line or '"type":"error"' in line):
+            reason = _codex_error(line)
     if proc.returncode != 0 or not text:
-        raise BackendError((proc.stderr or proc.stdout).strip()[-500:] or f"exit {proc.returncode}")
+        raise BackendError(reason or (proc.stderr or proc.stdout).strip()[-500:] or f"exit {proc.returncode}")
     return text
+
+
+def _codex_error(line: str) -> str:
+    """The human sentence out of one of codex's JSON error events."""
+    try:
+        event = json.loads(line)
+    except json.JSONDecodeError:
+        return ""
+    message = (event.get("error") or {}).get("message") or event.get("message") or ""
+    return str(message)[:300]
 
 
 def run_echo(cfg: Config, req: Request) -> str:
@@ -161,6 +178,38 @@ def run_echo(cfg: Config, req: Request) -> str:
 RUNNERS = {"claude": run_claude, "codex": run_codex, "echo": run_echo}
 
 
+# Models named in the settings that stopped working: backend -> {"model", "error", "ts"}.
+# Whoever can reach the owner (the chat loop, the health check) reports these.
+model_problems: dict[str, dict] = {}
+
+
+def run(cfg: Config, name: str, req: Request) -> str:
+    """One backend, forgiving a model name that no longer works.
+
+    Vendors retire models. If a model is named in the settings and the call
+    fails, try once more with the CLI's own default; if that answers, the name
+    was the problem — note it and carry on rather than go silent.
+    """
+    runner = RUNNERS[name]
+    model = getattr(getattr(cfg, name, None), "model", "")
+    try:
+        text = runner(cfg, req)
+        if model:
+            model_problems.pop(name, None)
+        return text
+    except BackendError as exc:
+        if not model or req.default_model or "timed out" in str(exc):
+            raise
+        try:
+            text = runner(cfg, dataclasses.replace(req, default_model=True))
+        except BackendError:
+            raise exc from None   # not the model's fault; report the original error
+        if name not in model_problems or model_problems[name]["model"] != model:
+            log.warning("%s: model %r failed (%s); answering with the default model instead", name, model, exc)
+        model_problems[name] = {"model": model, "error": str(exc)[:200], "ts": time.time()}
+        return text
+
+
 def complete(cfg: Config, req: Request, preferred: str = "") -> tuple[str, str]:
     """Return (reply, backend_used). Raises BackendError if every backend fails."""
     names = order(cfg, preferred)
@@ -169,7 +218,7 @@ def complete(cfg: Config, req: Request, preferred: str = "") -> tuple[str, str]:
     errors = []
     for name in names:
         try:
-            return RUNNERS[name](cfg, req), name
+            return run(cfg, name, req), name
         except BackendError as exc:
             log.warning("backend %s failed: %s", name, exc)
             errors.append(f"{name}: {exc}")
