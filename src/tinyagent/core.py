@@ -21,6 +21,10 @@ log = logging.getLogger("tinyagent.core")
 
 MAX_MEMORY_CHARS = 6000
 MAX_HISTORY_CHARS = 24000
+SUMMARY_MIN_MESSAGES = 4      # do not bother summarising less than this
+SUMMARY_MAX_MESSAGES = 80
+
+SUMMARY_SYSTEM = """You maintain the running summary of one topic of a chat between people and their assistant. Given the previous summary (possibly empty) and the messages since, write the updated summary: what is being worked on, what was established or decided, open questions and next steps. At most 10 short lines, in the language of the conversation, no preamble. Do not call any tools."""
 SHARE_TTL = 3600
 
 HELP = """*tinyagent*
@@ -32,6 +36,9 @@ HELP = """*tinyagent*
 /tasks — list scheduled tasks
 /cancel <id> — cancel a scheduled task
 /new — start a fresh context (memories and tasks are kept)
+/topic <name> — switch to a named topic with its own context (creates it)
+/topic off — back to the main chat · /topic drop <name> — forget a topic
+/topics — list topics
 /share — get a code that lets another chat join this session
 /join <code> — make this chat share the session behind that code
 /leave — go back to this chat's own session
@@ -80,6 +87,8 @@ class App:
         self._typing = typing or (lambda chat_id, on: None)
         self._owner_chats = owner_chats or (lambda: [])
         self._locks: dict[int, threading.Lock] = defaultdict(threading.Lock)
+        # How slow side jobs (topic summaries) are run; tests make this synchronous.
+        self.background = lambda fn: threading.Thread(target=fn, daemon=True).start()
 
     # --- output ------------------------------------------------------------
     def send(self, chat_id: str, text: str) -> None:
@@ -116,9 +125,13 @@ class App:
         conv_id = chat["conv_id"]
         last = self.store.last_message_ts(conv_id)
         idle = self.cfg.auto_new_hours * 3600
+        left_topic = ""
         if idle > 0 and last and time.time() - last > idle:
             log.info("conversation %s idle for %.1fh — starting a fresh context",
                      conv_id, (time.time() - last) / 3600)
+            # A named topic is kept for later; silence just sends us back to
+            # the main chat, which starts clean.
+            left_topic = self.leave_topic(conv_id)
             self.store.set_cutoff(conv_id)
         stored = text
         if msg.images:
@@ -128,7 +141,81 @@ class App:
         trigger = self.cfg.trigger.lower()
         if chat["mode"] != "always" and not (trigger and trigger in text.lower()):
             return
+        if left_topic:
+            self.send(msg.chat_id, f"(Back in the main chat after a break. "
+                                   f"/topic {left_topic} picks that topic up again.)")
         self.respond(conv_id, msg.chat_id, msg.sender, msg.channel, msg.images)
+
+    # --- topics ------------------------------------------------------------
+    def leave_topic(self, conv_id: int) -> str:
+        """Go back to the main topic; returns the name of the topic left ('' if none)."""
+        name = self.store.current_topic(conv_id)
+        if name:
+            self.store.set_topic(conv_id, "")
+            self.background(lambda: self.summarize_topic(conv_id, name))
+        return name
+
+    def summarize_topic(self, conv_id: int, name: str) -> None:
+        """Fold what was said since the last summary into the topic's summary."""
+        topic = self.store.topic(conv_id, name)
+        if topic is None:
+            return
+        rows = self.store.topic_messages(conv_id, name, topic["summary_upto"], SUMMARY_MAX_MESSAGES)
+        if len(rows) < SUMMARY_MIN_MESSAGES:
+            return
+        lines = [f"{'assistant' if r['role'] == 'assistant' else (r['sender'] or 'user')}: {r['text']}"
+                 for r in rows]
+        prompt = (f"Topic: {name}\n\n## Previous summary\n{topic['summary'] or '(none)'}\n\n"
+                  "## Messages since\n" + "\n".join(lines)[-MAX_HISTORY_CHARS:] +
+                  "\n\nWrite the updated summary.")
+        conv = self.store.conversation(conv_id)
+        try:
+            summary, _ = backends.complete(
+                self.cfg, backends.Request(system=SUMMARY_SYSTEM, prompt=prompt, conv_id=conv_id,
+                                           actor="summary"), conv["backend"] if conv else "")
+        except backends.BackendError as exc:
+            log.warning("could not summarise topic %s: %s", name, exc)
+            return
+        self.store.set_topic_summary(conv_id, name, summary.strip(), rows[-1]["id"])
+        log.info("summarised topic %r of conversation %s", name, conv_id)
+
+    def topic_command(self, conv_id: int, arg: str) -> str:
+        current = self.store.current_topic(conv_id)
+        word, _, rest = arg.partition(" ")
+        if not arg:
+            return (f"Current topic: {current or 'main chat'}.\n/topic <name> to switch or create, "
+                    "/topic off for the main chat, /topics to list.")
+        if word.lower() == "drop":
+            name = topic_name(rest)
+            return f"Dropped topic {name}." if name and self.store.delete_topic(conv_id, name) \
+                else "Usage: /topic drop <name> (see /topics)"
+        if arg.lower() in ("off", "main", "exit"):
+            return f"Left {self.leave_topic(conv_id)}. Back in the main chat." if current \
+                else "Already in the main chat."
+        name = topic_name(arg)
+        if not name:
+            return "Give the topic a name, e.g. /topic kvcache"
+        if name == current:
+            return f"Already in topic {name}."
+        existed = self.store.topic(conv_id, name)
+        self.leave_topic(conv_id)
+        self.store.set_topic(conv_id, name)
+        if not existed:
+            return f"New topic {name}. It has its own context; /topic off returns to the main chat."
+        summary = existed["summary"]
+        return f"Back in topic {name}." + (f"\n\nWhere we left off:\n{summary}" if summary else "")
+
+    def topics_list(self, conv_id: int) -> str:
+        current = self.store.current_topic(conv_id)
+        lines = []
+        for t in self.store.topics(conv_id):
+            first = t["summary"].strip().splitlines()[0][:80] if t["summary"].strip() else ""
+            lines.append(f"{'→ ' if t['name'] == current else ''}*{t['name']}* — {t['messages']} messages, "
+                         f"last {fmt_time(t['last_ts'], self.cfg.tz)[:16] if t['last_ts'] else 'never'}"
+                         + (f"\n   {first}" if first else ""))
+        if not lines:
+            return "No topics yet. /topic <name> starts one."
+        return "\n".join(lines) + ("" if current else "\n(you are in the main chat)")
 
     def respond(self, conv_id: int, chat_id: str, actor: str, channel: str = "WhatsApp",
                 images: list[str] | None = None, task_prompt: str = "") -> str | None:
@@ -201,6 +288,13 @@ class App:
                 lines.append(line)
             parts.append("## Long-term memory\n" + "\n".join(reversed(lines)))
 
+        topic = self.store.current_topic(conv_id)
+        if topic:
+            row = self.store.topic(conv_id, topic)
+            summary = row["summary"] if row else ""
+            parts.append(f"## Topic: {topic}\nThis part of the conversation is dedicated to the topic "
+                         f"\"{topic}\"." + (f" Summary of its earlier discussion:\n{summary}" if summary else ""))
+
         rows = self.history(conv_id)
         lines = []
         for r in rows:
@@ -218,7 +312,12 @@ class App:
                ". Keep track of who said and wants what; address people by name when it matters."
                ) if shared else "This is a one-to-one conversation."
         now = datetime.now(self.cfg.tz).strftime("%A %Y-%m-%d %H:%M")
-        parts.append(f"## Now\nCurrent time: {now} ({self.cfg.timezone}).\n{who}")
+        others = [t["name"] for t in self.store.topics(conv_id) if t["name"] != topic]
+        where = f"Active topic: {topic or 'main chat'}."
+        if others:
+            where += (f" Other saved topics: {', '.join(others)} — the user switches with /topic <name>; "
+                      "you cannot see those discussions from here except through history_search.")
+        parts.append(f"## Now\nCurrent time: {now} ({self.cfg.timezone}).\n{who}\n{where}")
 
         if task_prompt:
             parts.append("## Scheduled task due now\nThis instruction was scheduled earlier and is now due. "
@@ -279,7 +378,8 @@ class App:
             conv = self.store.conversation(conv_id)
             others = [c["name"] or c["chat_id"] for c in self.store.chats_of(conv_id)
                       if c["chat_id"] != msg.chat_id]
-            say(f"Session {conv_id} · backend {conv['backend'] or self.cfg.backend} "
+            say(f"Session {conv_id} · topic {conv['topic'] or 'main chat'} · "
+                f"backend {conv['backend'] or self.cfg.backend} "
                 f"(installed: {', '.join(backends.available(self.cfg)) or 'none'})\n"
                 f"Mode: {chat['mode']} · memories {len(self.store.memories(conv_id))} · "
                 f"tasks {len(self.store.tasks(conv_id))}\n"
@@ -305,6 +405,10 @@ class App:
         elif name == "new":
             self.store.set_cutoff(conv_id)
             say("Fresh context. Memories and tasks are kept.")
+        elif name == "topic":
+            say(self.topic_command(conv_id, arg))
+        elif name == "topics":
+            say(self.topics_list(conv_id))
         elif name == "share":
             code = secrets.token_hex(3).upper()
             self.store.kv_set(f"share:{code}", str(conv_id))
@@ -328,6 +432,11 @@ class App:
         else:
             return False  # not ours — let the model see it
         return True
+
+
+def topic_name(text: str) -> str:
+    """Normalise what the user typed into a topic name: lower case, dashes for spaces."""
+    return "-".join(text.strip().lower().split())[:40]
 
 
 def split_text(text: str, limit: int) -> list[str]:

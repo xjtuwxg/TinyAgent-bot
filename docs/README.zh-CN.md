@@ -94,10 +94,15 @@ docker compose up -d
 | `/memories` `/forget <id>` | 查看、删除记忆 |
 | `/tasks` `/cancel <id>` | 查看、取消定时任务 |
 | `/new` | 清空上下文（记忆和任务保留） |
+| `/topic <名字>` `/topic off` `/topics` | 命名话题，每个话题有独立的上下文 |
 | `/share` `/join <码>` `/leave` | 共享会话 |
 | `/enable [always]` `/disable` `/allow <id>` `/chats` | 仅主人：在哪些对话里工作 |
 
 记忆和任务平时不用命令，直接用自然语言说就行。
+
+**一个窗口聊多个话题**：`/topic kvcache` 开启一个有独立上下文的话题，`/topic off` 回到主聊天。
+离开话题时会自动生成总结，回来时带上总结和该话题最近的消息，所以昨天的讨论可以接着聊。
+记忆和定时任务在所有话题间共享。沉默超过设定时间后会自动回到主聊天，话题本身保留。
 
 **在后台查看**：在主机上运行 `tinyagent sessions` 列出所有会话及其中的聊天；
 `tinyagent show <编号>` 查看某个会话的记忆、定时任务和最近的消息。

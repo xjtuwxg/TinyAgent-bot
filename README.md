@@ -73,12 +73,18 @@ Just talk. Memory and reminders work in plain language; commands are there when 
 | `/memories` `/forget <id>` | List or delete memories |
 | `/tasks` `/cancel <id>` | List or cancel scheduled tasks |
 | `/new` | Fresh context; memories and tasks are kept |
+| `/topic <name>` `/topic off` `/topics` | Named topics, each with its own context |
 | `/share` `/join <code>` `/leave` | Share one session between two chats |
 | `/enable [always]` `/disable` `/allow <id>` `/chats` | Owner only: where the agent works |
 
 **Sharing with someone else.** Either create a group and send `/enable` in it — every message is
 recorded, and messages containing `@ai` get an answer — or have each person chat privately and
 link the two chats with `/share` and `/join`.
+
+**Several subjects in one chat.** `/topic kvcache` opens a topic with its own context; `/topic off`
+returns to the main chat. When you leave a topic it is summarised, and when you come back the
+summary and its recent messages are loaded again, so yesterday's thread picks up where it stopped.
+Memories and scheduled tasks are shared across topics.
 
 **Looking inside.** On the host, `tinyagent sessions` lists every session and the chats in it;
 `tinyagent show <id>` prints its memories, tasks and recent messages. After 6 hours of silence

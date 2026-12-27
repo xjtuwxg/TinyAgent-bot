@@ -20,6 +20,7 @@ def env(tmp_path):
     sent = []
     app = App(cfg, store, send=lambda chat, text: sent.append((chat, text)),
               owner_chats=lambda: ["owner"])
+    app.background = lambda fn: fn()  # run topic summaries inline
     return cfg, store, app, sent
 
 
@@ -228,6 +229,87 @@ def test_sessions_and_show_commands(env, capsys, monkeypatch):
     cli.main(["show", str(conv)])
     out = capsys.readouterr().out
     assert "likes tea" in out and "Xiao: hello there" in out
+
+
+def me(text):
+    return msg("me", "Xiao", text, is_self_chat=True, is_owner=True)
+
+
+def test_topics_keep_separate_contexts(env):
+    cfg, store, app, sent = env
+    app.handle(me("what is the weather"))
+    conv = store.chat("me")["conv_id"]
+    store.add_memory(conv, "Xiao", "likes tea")
+
+    app.handle(me("/topic KV Cache"))
+    assert "New topic kv-cache" in sent[-1][1] and store.current_topic(conv) == "kv-cache"
+    for line in ("prefix caching in vLLM", "what about eviction", "compare with SGLang"):
+        app.handle(me(line))
+    prompt = app.user_prompt(conv)
+    assert "prefix caching in vLLM" in prompt and "weather" not in prompt.split("## Now")[0]
+    assert "likes tea" in prompt and "## Topic: kv-cache" in prompt
+
+    app.handle(me("/topic off"))
+    prompt = app.user_prompt(conv)
+    assert "what is the weather" in prompt and "vLLM" not in prompt
+    assert "Other saved topics: kv-cache" in prompt
+    assert store.topic(conv, "kv-cache")["summary"].startswith("echo:")  # summarised on leaving
+
+    app.handle(me("dinner ideas?"))
+    app.handle(me("/topic kv cache"))
+    assert "Back in topic kv-cache" in sent[-1][1] and "Where we left off" in sent[-1][1]
+    prompt = app.user_prompt(conv)
+    assert "compare with SGLang" in prompt and "dinner" not in prompt
+    assert "Summary of its earlier discussion" in prompt
+
+    app.handle(me("/topics"))
+    assert "→ *kv-cache* — 6 messages" in sent[-1][1]
+    assert len(store.search_messages(conv, "dinner")) == 1  # search spans topics
+
+
+def test_new_and_idle_inside_a_topic(env):
+    cfg, store, app, sent = env
+    cfg.auto_new_hours = 6
+    app.handle(me("/topic thesis"))
+    conv = store.chat("me")["conv_id"]
+    for line in ("outline", "chapter two", "related work", "deadline friday"):
+        app.handle(me(line))
+
+    store.db.execute("UPDATE messages SET ts = ts - 7 * 3600")
+    store.db.commit()
+    sent.clear()
+    app.handle(me("what is for lunch"))
+    assert store.current_topic(conv) == ""              # silence returns to the main chat
+    assert "/topic thesis picks that topic up again" in sent[0][1]
+    assert "outline" not in app.user_prompt(conv)
+
+    app.handle(me("/topic thesis"))
+    assert "deadline friday" in app.user_prompt(conv)   # the topic itself was kept
+    app.handle(me("/new"))
+    assert "deadline friday" not in app.user_prompt(conv)
+    assert store.topic(conv, "thesis")["summary"] == ""
+    app.handle(me("/topic drop thesis"))
+    assert store.current_topic(conv) == "" and store.topic(conv, "thesis") is None
+
+
+def test_old_database_is_migrated(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '',
+            backend TEXT NOT NULL DEFAULT '', cutoff REAL NOT NULL DEFAULT 0, created REAL NOT NULL);
+        CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id INTEGER NOT NULL,
+            chat_id TEXT NOT NULL DEFAULT '', role TEXT NOT NULL, sender TEXT NOT NULL DEFAULT '',
+            text TEXT NOT NULL, ts REAL NOT NULL);
+        INSERT INTO conversations (created) VALUES (1);
+        INSERT INTO messages (conv_id, role, sender, text, ts) VALUES (1, 'user', 'Xiao', 'old line', 5);
+    """)
+    db.commit(); db.close()
+    store = Store(path)
+    assert [r["text"] for r in store.recent_messages(1, 10)] == ["old line"]
+    store.add_message(1, "user", "Xiao", "new line")
+    assert len(store.recent_messages(1, 10)) == 2
 
 
 def test_split_text():

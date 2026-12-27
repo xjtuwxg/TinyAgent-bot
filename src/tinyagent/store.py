@@ -4,6 +4,10 @@ A *chat* is a place messages arrive from (a WhatsApp DM, a group, a CLI
 session). A *conversation* is the unit of shared context: transcript, memories
 and scheduled tasks. Normally one chat maps to one conversation; /join points
 several chats at the same conversation.
+
+Inside a conversation, *topics* split the transcript: every message belongs
+to the topic that was active when it arrived ('' is the main one), and the
+model only sees the active topic. Memories and tasks span all topics.
 """
 
 from __future__ import annotations
@@ -59,6 +63,15 @@ CREATE TABLE IF NOT EXISTS tasks (
     failures INTEGER NOT NULL DEFAULT 0,
     created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS topics (
+    conv_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    summary_upto INTEGER NOT NULL DEFAULT 0,
+    cutoff REAL NOT NULL DEFAULT 0,
+    created REAL NOT NULL,
+    PRIMARY KEY (conv_id, name)
+);
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -73,6 +86,11 @@ class Store:
         self._local = threading.local()
         with self.db as db:
             db.executescript(SCHEMA)
+            # Columns added after the first release.
+            for table, column in (("messages", "topic"), ("conversations", "topic")):
+                have = [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
+                if column not in have:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -107,7 +125,51 @@ class Store:
         self._run("UPDATE conversations SET backend = ? WHERE id = ?", backend, conv_id)
 
     def set_cutoff(self, conv_id: int) -> None:
-        self._run("UPDATE conversations SET cutoff = ? WHERE id = ?", time.time(), conv_id)
+        """Hide everything said so far in the active topic from the model."""
+        topic = self.current_topic(conv_id)
+        if topic:
+            self._run("UPDATE topics SET cutoff = ?, summary = '', summary_upto = 0"
+                      " WHERE conv_id = ? AND name = ?", time.time(), conv_id, topic)
+        else:
+            self._run("UPDATE conversations SET cutoff = ? WHERE id = ?", time.time(), conv_id)
+
+    # --- topics ------------------------------------------------------------
+    def current_topic(self, conv_id: int) -> str:
+        row = self._one("SELECT topic FROM conversations WHERE id = ?", conv_id)
+        return row["topic"] if row else ""
+
+    def set_topic(self, conv_id: int, name: str) -> None:
+        if name and self.topic(conv_id, name) is None:
+            self._run("INSERT INTO topics (conv_id, name, created) VALUES (?, ?, ?)",
+                      conv_id, name, time.time())
+        self._run("UPDATE conversations SET topic = ? WHERE id = ?", name, conv_id)
+
+    def topic(self, conv_id: int, name: str) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM topics WHERE conv_id = ? AND name = ?", conv_id, name)
+
+    def topics(self, conv_id: int) -> list[sqlite3.Row]:
+        return self._all(
+            "SELECT t.*,"
+            " (SELECT COUNT(*) FROM messages m WHERE m.conv_id = t.conv_id AND m.topic = t.name) AS messages,"
+            " (SELECT MAX(ts) FROM messages m WHERE m.conv_id = t.conv_id AND m.topic = t.name) AS last_ts"
+            " FROM topics t WHERE t.conv_id = ? ORDER BY COALESCE(last_ts, t.created) DESC", conv_id)
+
+    def delete_topic(self, conv_id: int, name: str) -> bool:
+        """Forget the topic; its messages stay in the archive, searchable."""
+        if self.current_topic(conv_id) == name:
+            self.set_topic(conv_id, "")
+        return self._run("DELETE FROM topics WHERE conv_id = ? AND name = ?", conv_id, name) > 0
+
+    def set_topic_summary(self, conv_id: int, name: str, summary: str, upto: int) -> None:
+        self._run("UPDATE topics SET summary = ?, summary_upto = ? WHERE conv_id = ? AND name = ?",
+                  summary, upto, conv_id, name)
+
+    def topic_messages(self, conv_id: int, name: str, after_id: int, limit: int) -> list[sqlite3.Row]:
+        row = self.topic(conv_id, name)
+        return self._all(
+            "SELECT * FROM messages WHERE conv_id = ? AND topic = ? AND id > ? AND ts > ?"
+            " ORDER BY id DESC LIMIT ?", conv_id, name, after_id, row["cutoff"] if row else 0, limit,
+        )[::-1]
 
     def chat(self, chat_id: str) -> sqlite3.Row | None:
         return self._one("SELECT * FROM chats WHERE chat_id = ?", chat_id)
@@ -143,16 +205,23 @@ class Store:
     # --- messages ----------------------------------------------------------
     def add_message(self, conv_id: int, role: str, sender: str, text: str, chat_id: str = "") -> int:
         return self._run(
-            "INSERT INTO messages (conv_id, chat_id, role, sender, text, ts) VALUES (?, ?, ?, ?, ?, ?)",
-            conv_id, chat_id, role, sender, text, time.time(),
+            "INSERT INTO messages (conv_id, chat_id, role, sender, text, ts, topic)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            conv_id, chat_id, role, sender, text, time.time(), self.current_topic(conv_id),
         )
 
     def recent_messages(self, conv_id: int, limit: int) -> list[sqlite3.Row]:
+        """The newest messages of the active topic that the model may see."""
         conv = self.conversation(conv_id)
-        cutoff = conv["cutoff"] if conv else 0
+        topic = conv["topic"] if conv else ""
+        if topic:
+            row = self.topic(conv_id, topic)
+            cutoff = row["cutoff"] if row else 0
+        else:
+            cutoff = conv["cutoff"] if conv else 0
         rows = self._all(
-            "SELECT * FROM messages WHERE conv_id = ? AND ts > ? ORDER BY id DESC LIMIT ?",
-            conv_id, cutoff, limit,
+            "SELECT * FROM messages WHERE conv_id = ? AND topic = ? AND ts > ? ORDER BY id DESC LIMIT ?",
+            conv_id, topic, cutoff, limit,
         )
         return rows[::-1]
 

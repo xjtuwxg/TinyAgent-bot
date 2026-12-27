@@ -1,3 +1,3 @@
 """tinyagent: a tiny personal agent on WhatsApp, backed by Claude / Codex CLIs."""
 
-__version__ = "0.1.4"
+__version__ = "0.2.0"

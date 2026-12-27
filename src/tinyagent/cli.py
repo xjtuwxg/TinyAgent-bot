@@ -120,6 +120,7 @@ def cmd_chat(args) -> None:
                             is_self_chat=not args.guest, channel="a terminal chat"))
 
     if args.message:
+        app.background = lambda fn: fn()  # we exit right after, so finish side jobs first
         feed(args.message)
         return
     scheduler = Scheduler(app, interval=5)
@@ -177,6 +178,11 @@ def cmd_show(args) -> None:
     print("\n-- memories --")
     for m in store.memories(args.session):
         print(f"#{m['id']} [{m['author']}, {fmt_time(m['ts'], cfg.tz)[:10]}] {m['text']}")
+    print("\n-- topics --")
+    current = store.current_topic(args.session)
+    for t in store.topics(args.session):
+        print(f"{'→' if t['name'] == current else ' '} {t['name']}: {t['messages']} messages"
+              + (f" — {t['summary'].splitlines()[0][:90]}" if t["summary"].strip() else ""))
     print("\n-- scheduled tasks --")
     print(format_tasks(store, cfg, args.session) or "(none)")
     print(f"\n-- last {args.messages} messages --")
@@ -185,7 +191,7 @@ def cmd_show(args) -> None:
         if not marked and conv["cutoff"] and r["ts"] > conv["cutoff"]:
             print("        ---- context the model currently sees starts here ----")
             marked = True
-        who = r["sender"] or r["role"]
+        who = (r["sender"] or r["role"]) + (f" #{r['topic']}" if r["topic"] else "")
         text = r["text"] if args.full else r["text"].replace("\n", " ")[:200]
         print(f"[{fmt_time(r['ts'], cfg.tz)[5:16]}] {who}: {text}")
 
