@@ -179,6 +179,14 @@ class Telegram:
             self.app.send(chat_id, "Linked. I'm your assistant now — just talk to me. /help lists commands.")
             return
 
+        if not self.cfg.telegram.owners and not is_group and text.split()[0:1] == ["/start"]:
+            # Nobody owns the bot yet and someone pressed Start without the code:
+            # say what is missing rather than leave a new user facing silence.
+            self.app.send(chat_id, "Almost there. To make this bot yours, open tinyagent's settings page and "
+                                   "tap “Open the bot in Telegram” in the Telegram card — or send me "
+                                   "/start followed by the code shown there.")
+            return
+
         known = self.store.chat(chat_id)
         if known is None:
             remember_seen(self.store, chat_id, chat_name, "group" if is_group else "person")

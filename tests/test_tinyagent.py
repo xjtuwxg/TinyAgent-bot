@@ -660,7 +660,12 @@ def test_telegram_end_to_end(env):
         assert wait_for(lambda: seen_chats(store, "tg:"))
         assert api.sent == [] and store.chat("tg:50") is None
         assert seen_chats(store, "tg:") == [{"chat_id": "tg:50", "name": "Eve", "kind": "person"}]
-        api.push(50, 50, "Eve", "/start WRONG1")
+        api.push(50, 50, "Eve", "/start WRONG1")                   # a wrong code claims nothing
+        api.push(7, 7, "Xiao", "/start")                           # Start pressed without the code
+        assert wait_for(lambda: len(api.sent) == 2)
+        assert [s[0] for s in api.sent] == [50, 7] and all("settings page" in s[1] for s in api.sent)
+        assert cfg.telegram.owners == [] and store.chat("tg:50") is None
+        api.sent.clear()
         api.push(7, 7, "Xiao", f"/start {code}")                   # the owner claims the bot
         assert wait_for(lambda: len(api.sent) == 1)
         assert api.sent[0][0] == 7 and "Linked" in api.sent[0][1]
@@ -671,6 +676,10 @@ def test_telegram_end_to_end(env):
         api.push(7, 7, "Xiao", "what is 2+2")
         assert wait_for(lambda: len(api.sent) == 2) and api.sent[1][1].startswith("echo:")
         assert "sendChatAction" in api.calls
+        api.push(50, 50, "Eve", "/start")                # once owned: silence for her, a note for the owner
+        assert wait_for(lambda: len(api.sent) == 3)
+        assert api.sent[2][0] == 7 and "/allow tg:50" in api.sent[2][1]
+        api.sent.pop()
 
         api.push(-100, 7, "Xiao", "/enable@tiny_test_bot", kind="supergroup", title="Family")
         assert wait_for(lambda: len(api.sent) == 3) and store.chat("tg:-100")["mode"] == "trigger"
