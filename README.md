@@ -22,6 +22,7 @@
 - 💬 **Chat from your phone** — WhatsApp, Telegram or WeChat; ask questions, search the web, send a picture
 - 🧠 **Memory** — "remember I'm allergic to peanuts" sticks across conversations
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
+- 📄 **A document library** — send a policy or contract as a PDF or photos and say "keep this"; later ask "does my plan cover glasses?" or "is this bill right?" and it answers from the document's own words. Open only in the chats you choose
 - 🗓 **A shared list** — dated events and things to do, the same in every chat: "what is on this week?", "the form is handed in"; email summaries add to it, and the settings page shows it
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
 - 📧 **Email in** — watch your mailboxes and route mail to chats by rule: school emails one by one with reminders, local news as a daily digest ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
@@ -152,6 +153,7 @@ Just talk. Memory and reminders work in plain language; commands are there when 
 | `/topic <name>` `/topic off` `/topics` | Named topics, each with its own context |
 | `/share` `/join <code>` `/leave` | Share one session between two chats |
 | `/enable [always]` `/disable` `/allow <id>` `/chats` | Owner only: where the agent works |
+| `/docs [on\|off]` | Owner only: whether the document library may be used in this chat |
 
 **Sharing with someone else.** Either create a group and send `/enable` in it — every message is
 recorded, and messages containing `@ai` get an answer — or have each person chat privately and
@@ -191,6 +193,13 @@ backend at any time.
 - Models get little power by default: Claude can search the web, fetch pages and read files;
   Codex runs in a read-only sandbox. Loosen this in `config.toml` — and remember that people
   in a shared chat can drive the agent too.
+- Kept documents sit unencrypted in `~/.tinyagent/docs`, and what a question needs from them is
+  sent to the model like any other message. The library is open in your own private chat only,
+  until you open it elsewhere (`/docs on`, or the Documents page) — then everyone in that chat
+  can ask about the documents. This switch governs the agent's own document tools; it is not a
+  wall. Codex can read any file the account can, in every sandbox mode, so with Codex someone in
+  another enabled chat could still have it open those files. Enable the agent only for people
+  you would trust with them.
 - The WhatsApp side uses [neonize](https://github.com/krypton-byte/neonize), an unofficial
   client for the WhatsApp Web protocol. It is fine for light personal use but not endorsed by
   WhatsApp, so there is some risk to the account. Give the agent its own number if that worries you.

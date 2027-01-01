@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .config import Config, digits
 from .core import App, Incoming
+from .docs import MAX_BYTES, receive
 from .store import Store
 
 log = logging.getLogger("tinyagent.whatsapp")
@@ -356,15 +357,31 @@ class WhatsApp:
                 images.append(str(path))
             except Exception:
                 log.exception("image download failed")
+        files = []
+        # A document sent with a caption arrives wrapped one level down.
+        holder = ev.Message
+        if not holder.documentMessage.ListFields():
+            holder = ev.Message.documentWithCaptionMessage.message
+        doc = holder.documentMessage
+        if known and known["enabled"] and doc.ListFields():
+            text = text or doc.caption
+            try:
+                if doc.fileLength > MAX_BYTES:
+                    raise ValueError("file too large")
+                files.append(receive(self.cfg, self.client.download_any(holder),
+                                     doc.fileName or doc.title or "document", info.ID))
+            except Exception as exc:
+                log.warning("could not keep the document %r: %s", doc.fileName, exc)
+                text = (text + "\n" if text else "") + f"[a file, {doc.fileName or 'unnamed'}, could not be received: {exc}]"
         log.info("message in %s from %s (from_me=%s self=%s enabled=%s, %d chars)", chat_id, name,
                  from_me, is_self, bool(known and known["enabled"]), len(text))
-        if not text and not images:
+        if not text and not images and not files:
             return
 
         self.app.handle(Incoming(
             chat_id=chat_id, sender=name, text=text,
             is_owner=from_me or (bool(sender_pn) and sender_pn in self.cfg.owners),
             from_me=from_me, is_group=is_group, is_self_chat=is_self,
-            chat_name=chat_name or name, images=images,
+            chat_name=chat_name or name, images=images, files=files,
             sender_id=sender_pn or sender.User,
         ))

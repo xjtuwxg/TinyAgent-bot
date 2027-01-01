@@ -88,6 +88,12 @@
   .li .t { flex: 1; min-width: 0; overflow-wrap: anywhere; } .li .t small { display: block; color: var(--muted); font-size: 13px; }
   .li.done .t { color: var(--muted); text-decoration: line-through; } .li.done .t small { text-decoration: none; }
   .li button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+  .doc { padding: 14px 0; border-top: 1px solid var(--line); } .doc:first-child { border-top: 0; padding-top: 0; }
+  .doc .dh { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .doc .dh b { flex: 1 1 200px; overflow-wrap: anywhere; }
+  .doc .dm { color: var(--muted); font-size: 13px; margin: 2px 0 8px; } .doc .dm a { color: var(--brand); }
+  .doc .ds { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: var(--soft); border-radius: 10px; padding: 10px 12px; }
+  .doc .ds.clip { max-height: 7.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+  .doc button { min-height: 32px; padding: 0 10px; font-size: 13px; }
   .hint { color: var(--muted); font-size: 13px; font-weight: 400; margin: 3px 0 0; }
   input[type=text], input[type=password], input[type=number], input[type=tel], input[type=time], input[type=date], input[type=search], select {
     width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid var(--field-line); border-radius: 10px;
@@ -384,6 +390,19 @@
     <section class="card"><div id="li-body"></div></section>
   </div>
 
+  <div class="page hide" id="p-docs">
+    <section class="card">
+      <h2 data-t="dc_kept"></h2>
+      <p class="lead" data-t="dc_lead"></p>
+      <div id="dc-body"></div>
+    </section>
+    <section class="card">
+      <h2 data-t="dc_who"></h2>
+      <p class="lead" data-t="dc_who_lead"></p>
+      <div id="dc-chats"></div>
+    </section>
+  </div>
+
   <div class="page hide" id="p-sessions">
     <div class="sess">
       <section class="card sess-list" id="sess-list"></section>
@@ -503,6 +522,11 @@ const T = {
     li_hint: "The agent reads and changes this list from any chat — “what is on this week?”, “the form is handed in”. Email summaries put dated things here too.",
     li_empty: "Nothing on the list yet. Add something above, or tell the agent in a chat: “put the dentist on the list for Friday”.",
     g_overdue: "Overdue", g_today: "Today", g_week: "Next 7 days", g_later: "Later", g_nodate: "No date", g_done: "Done in the last two weeks",
+    nav_docs: "Documents", sub_docs: "Policies and contracts the agent keeps and answers from",
+    dc_kept: "Kept documents", dc_lead: "Send the agent a PDF or photos of a document and say “keep this” — it reads it, files it here with a page of key points, and answers from it later: “does my plan cover glasses?”, “is this bill right?”.",
+    dc_empty: "Nothing kept yet.", dc_ends: "ends {0}", dc_added: "added {0} by {1}", dc_more: "Show all", dc_less: "Show less", dc_del_q: "Remove “{0}” and its files from the library?",
+    dc_who: "Where it may be used", dc_who_lead: "These documents hold personal details. Only the chats switched on here can ask about them or add to them — everyone in such a chat can.",
+    dc_no_chats: "Switch the agent on in a chat first (Chats).", dc_open: "Open the library in: {0}",
     nav_overview: "Overview", nav_chats: "Chats", nav_mail: "Email", nav_channels: "Channels", nav_model: "Model", nav_sessions: "Sessions & memory", nav_settings: "Settings",
     sub_overview: "What is working and what needs you", sub_chats: "Where the agent answers, and how", sub_mail: "Mailboxes, rules and daily digests",
     sub_channels: "Connect WhatsApp, Telegram and WeChat", sub_model: "Which subscription answers, and what it may do", sub_sessions: "Conversations, memories and reminders", sub_settings: "General options and agents for other people",
@@ -597,6 +621,11 @@ const T = {
     li_hint: "agent 在任何聊天里都能查看和修改这份清单，例如“这周有什么事”“回执交了”。邮件摘要里带日期的事情也会自动加进来。",
     li_empty: "清单还是空的。在上面添加，或者在聊天里告诉 agent：“周五看牙医，记到清单里”。",
     g_overdue: "已过期", g_today: "今天", g_week: "未来 7 天", g_later: "以后", g_nodate: "没有日期", g_done: "最近两周已完成",
+    nav_docs: "资料库", sub_docs: "agent 保存并据以回答的保单、合同等文件",
+    dc_kept: "已保存的文件", dc_lead: "把 PDF 或文件的照片发给 agent，并说“存起来”。它会读完、归档到这里并写一页要点，以后据此回答：“我的保险能报销配眼镜吗”“这张账单对不对”。",
+    dc_empty: "还没有保存任何文件。", dc_ends: "{0} 到期", dc_added: "{1} 于 {0} 添加", dc_more: "展开", dc_less: "收起", dc_del_q: "把“{0}”连同它的文件从资料库里删除？",
+    dc_who: "哪些聊天可以用", dc_who_lead: "这些文件里有个人信息。只有在这里打开的聊天才能查询和添加——打开后，那个聊天里的每个人都可以。",
+    dc_no_chats: "先在“聊天”里让 agent 在某个聊天中工作。", dc_open: "在此聊天开放资料库：{0}",
     nav_overview: "总览", nav_chats: "聊天", nav_mail: "邮件", nav_channels: "渠道", nav_model: "模型与权限", nav_sessions: "会话与记忆", nav_settings: "设置",
     sub_overview: "哪里正常，哪里需要你处理", sub_chats: "它在哪些聊天里回复、怎么回复", sub_mail: "邮箱、分发规则和每日汇总",
     sub_channels: "连接 WhatsApp、Telegram 和微信", sub_model: "用哪个订阅回答，以及它能做什么", sub_sessions: "对话记录、记忆和提醒", sub_settings: "通用选项，以及给其他人的 agent",
@@ -633,6 +662,7 @@ const CH = {whatsapp: "WhatsApp", telegram: "Telegram", wechat: "WeChat"};
 const PAGES = {
   overview: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   list: "M4 6l2 2 3-4M4 13l2 2 3-4M12 7h8M12 14h8M5 20h1M12 20h8",
+  docs: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   chats: "M4 5h16v11H9l-5 4z",
   mail: "M3 6h18v12H3zM3 7l9 6 9-6",
   channels: "M9 15l6-6M10 6l1-1a4 4 0 0 1 6 6l-1 1M14 18l-1 1a4 4 0 0 1-6-6l1-1",
@@ -1107,6 +1137,39 @@ function addEditor(boxId, node) {
 
 // --- sessions: pick one on the left, read it on the right ---
 function sessionName(s, x) { return s.chats.filter(c => c.session === x.id).map(c => c.name).join(", ") || t("sess", x.id); }
+let dcSig = "";
+const dcOpen = new Set();
+function drawDocs(s) {
+  const sig = lang + JSON.stringify([s.docs, s.chats.map(c => [c.chat_id, c.mode, c.docs, c.name])]) + [...dcOpen];
+  if (sig === dcSig) return;
+  dcSig = sig;
+  const act = async (path, body) => { try { await api(path, body); } catch (err) { oops(err); } dcSig = ""; refresh(); };
+  $("dc-body").replaceChildren(...(s.docs.length ? s.docs.map(d => {
+    const box = el("div", "doc"), head = el("div", "dh"), meta = el("div", "dm");
+    head.append(el("b", "", d.title));
+    if (d.kind) head.append(el("span", "pill idle", d.kind));
+    if (d.expires) head.append(el("span", "pill" + (d.expires < s.today ? " bad" : " idle"), t("dc_ends", d.expires)));
+    head.append(btn("danger", t("del"), () => { if (confirm(t("dc_del_q", d.title))) act("/api/doc-delete", {id: d.id}); }));
+    meta.append(t("dc_added", d.added, d.added_by || "?"));
+    d.files.forEach((name, i) => { const a = el("a", "", name); a.href = "/api/doc-file?id=" + d.id + "&n=" + (i + 1); a.target = "_blank"; a.rel = "noopener"; meta.append(" · ", a); });
+    box.append(head, meta);
+    if (d.summary) {
+      const long = d.summary.length > 320 || d.summary.split("\n").length > 5, open = dcOpen.has(d.id);
+      box.append(el("div", "ds" + (long && !open ? " clip" : ""), d.summary));
+      if (long) box.append(btn("", t(open ? "dc_less" : "dc_more"), () => { open ? dcOpen.delete(d.id) : dcOpen.add(d.id); drawDocs(state); }));
+    }
+    return box;
+  }) : [el("div", "empty", t("dc_empty"))]));
+  const on = s.chats.filter(c => c.mode !== "off");
+  $("dc-chats").replaceChildren(...(on.length ? on.map(c => {
+    const row = el("div", "crow"), b = el("div", "b");
+    b.append(el("b", "", c.name), el("small", "", t("k_" + c.kind) + " · " + c.channel));
+    const tog = btn("tog" + (c.docs ? " on" : ""), null, () => act("/api/chat-docs", {chat_id: c.chat_id, on: !c.docs}));
+    tog.setAttribute("role", "switch"); tog.setAttribute("aria-checked", c.docs); tog.setAttribute("aria-label", t("dc_open", c.name));
+    row.append(b, tog); return row;
+  }) : [el("div", "empty", t("dc_no_chats"))]));
+}
+
 let liEdit = null, liSig = "";
 function liForm(item) {
   if (item !== undefined) {
@@ -1209,11 +1272,11 @@ async function refresh() {
   try { state = await api("/api/state"); } catch (e) { return; }
   if (!formsLoaded) { fillForms(state); formsLoaded = true; }
   drawOverview(state); drawNav(); drawInstSwitch(state); drawWhatsApp(state); drawTelegram(state); drawWeChat(state); drawInstances(state);
-  drawChats(state); drawMail(state); drawModel(state); drawList(state); drawSessions(state);
+  drawChats(state); drawMail(state); drawModel(state); drawList(state); drawDocs(state); drawSessions(state);
 }
 
 document.querySelectorAll("#lang button").forEach(b => b.addEventListener("click", () => {
-  lang = b.dataset.l; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; lastWxQr = ""; mailSig = ""; liSig = ""; openEd.clear(); go(page); refresh();
+  lang = b.dataset.l; localStorage.setItem("ta_lang", lang); staticText(); formsLoaded = false; lastQr = ""; lastWxQr = ""; mailSig = ""; liSig = ""; dcSig = ""; openEd.clear(); go(page); refresh();
 }));
 window.addEventListener("hashchange", () => go(location.hash.slice(1)));
 $("inst").addEventListener("change", async e => {

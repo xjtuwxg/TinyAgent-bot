@@ -19,11 +19,13 @@ import urllib.request
 from .channels import remember_seen, seen_chats
 from .config import Config, save_settings
 from .core import App, Incoming
+from .docs import receive
 from .store import Store
 
 log = logging.getLogger("tinyagent.telegram")
 
 POLL_SECONDS = 50
+TG_MAX_BYTES = 20 * 1024 * 1024   # the Bot API's own limit on downloads
 
 
 class TelegramError(Exception):
@@ -197,15 +199,32 @@ class Telegram:
                 images.append(self.download(message["photo"][-1]["file_id"]))
             except Exception as exc:
                 log.warning("could not fetch a Telegram photo: %s", exc)
-        if not text and not images:
+        files = []
+        document = message.get("document")
+        if known and known["enabled"] and document:
+            fname = document.get("file_name") or "document"
+            try:
+                if document.get("file_size", 0) > TG_MAX_BYTES:
+                    raise ValueError("Telegram lets a bot fetch files of at most 20 MB")
+                files.append(self.download_file(document["file_id"], fname))
+            except Exception as exc:
+                log.warning("could not fetch the Telegram document %r: %s", fname, exc)
+                text = (text + "\n" if text else "") + f"[a file, {fname}, could not be received: {exc}]"
+        if not text and not images and not files:
             return
         log.info("message in %s from %s (enabled=%s, %d chars)", chat_id, name,
                  bool(known and known["enabled"]), len(text))
         self.app.handle(Incoming(
             chat_id=chat_id, sender=name, text=text, is_owner=sender_id in self.cfg.telegram.owners,
-            is_group=is_group, channel="Telegram", chat_name=chat_name, images=images,
+            is_group=is_group, channel="Telegram", chat_name=chat_name, images=images, files=files,
             addressed=addressed,
         ))
+
+    def download_file(self, file_id: str, name: str) -> str:
+        info = self.call("getFile", file_id=file_id)
+        url = f"{self.cfg.telegram.api}/file/bot{self.cfg.telegram.token}/{info['file_path']}"
+        with urllib.request.urlopen(url, timeout=60) as res:
+            return receive(self.cfg, res.read(), name, f"tg-{info.get('file_unique_id', int(time.time()))}")
 
     def download(self, file_id: str) -> str:
         info = self.call("getFile", file_id=file_id)

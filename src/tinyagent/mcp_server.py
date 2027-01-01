@@ -14,6 +14,7 @@ import time
 
 from . import __version__
 from .config import Config
+from .docs import CLOSED, Library, find_in, pages_of
 from .schedule import clean_due, first_run, fmt_due, fmt_time
 from .store import Store
 
@@ -126,6 +127,68 @@ TOOLS = [
         },
     },
     {
+        "name": "doc_list",
+        "description": "The documents kept in the library (insurance policies, contracts, warranties), "
+                       "each with its id, kind, end date and a page of key points. Start here for any "
+                       "question a kept document could answer.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "doc_read",
+        "description": "Read a document's text. `ref` is a library id, or the path of a file someone "
+                       "just sent (the `[file: path]` line in the transcript). Long texts come in "
+                       "numbered pages: ask for `page`. Or give `find` (a few words) to get only the "
+                       "passages that mention them — the quick way to a clause in a long policy.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"ref": {"type": "string"}, "page": {"type": "integer"}, "find": {"type": "string"}},
+            "required": ["ref"],
+        },
+    },
+    {
+        "name": "doc_save",
+        "description": "Keep document(s) someone sent in the library. `files`: the path(s) from the "
+                       "transcript — several when one document came as several files or photos. "
+                       "`title`: what it is and whose (e.g. 'Delta Dental PPO 2027 — the Wang family'). "
+                       "`kind`: one word such as home, auto, health, dental, vision, contract. "
+                       "`summary`: the page of key points you would want at hand later, written after "
+                       "reading the document — for an insurance policy: insurer, plan name, who is "
+                       "covered, policy and group numbers, the network's name, deductible, copays and "
+                       "coinsurance, out-of-pocket maximum, annual and frequency limits, what is not "
+                       "covered, how to claim, phone numbers, start and end dates. `expires`: the end "
+                       "date (YYYY-MM-DD) when there is one. `text`: only for photos or scans that "
+                       "doc_read could not read — what the pages say, in full. Mention an end date "
+                       "worth a reminder to the person rather than scheduling anything unasked.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"files": {"type": "array", "items": {"type": "string"}},
+                           "title": {"type": "string"}, "kind": {"type": "string"},
+                           "summary": {"type": "string"}, "expires": {"type": "string"},
+                           "text": {"type": "string"}},
+            "required": ["files", "title", "summary"],
+        },
+    },
+    {
+        "name": "doc_update",
+        "description": "Change a kept document's title, kind, key points or end date by id. Give only "
+                       "what changes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "title": {"type": "string"}, "kind": {"type": "string"},
+                           "summary": {"type": "string"}, "expires": {"type": "string"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "doc_delete",
+        "description": "Remove a document from the library by id, files included. Only when asked to.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+    {
         "name": "history_search",
         "description": "Search older messages of this conversation by substring (the prompt only "
                        "contains the most recent ones).",
@@ -139,13 +202,18 @@ TOOLS = [
 
 
 class Tools:
-    def __init__(self, cfg: Config, store: Store, conv_id: int, actor: str):
+    def __init__(self, cfg: Config, store: Store, conv_id: int, actor: str, chat_id: str = ""):
         self.cfg, self.store, self.conv_id, self.actor = cfg, store, conv_id, actor
+        self.chat_id, self.library = chat_id, Library(cfg, store)
 
     def call(self, name: str, args: dict) -> str:
         fn = getattr(self, "t_" + name, None)
         if fn is None:
             raise ValueError(f"unknown tool {name}")
+        # Reading a file that was just sent is ordinary chat; the library itself is not.
+        just_sent = name == "doc_read" and not str(args.get("ref", "")).strip().lstrip("#").isdigit()
+        if name.startswith("doc_") and not just_sent and not self.library.open_in(self.chat_id):
+            raise ValueError(CLOSED)
         return fn(**args)
 
     def t_memory_save(self, text: str) -> str:
@@ -209,6 +277,50 @@ class Tools:
     def t_todo_delete(self, id: int) -> str:
         return f"removed entry #{id}" if self.store.delete_item(int(id)) else f"no entry #{id}"
 
+    def t_doc_list(self) -> str:
+        rows = self.store.docs()
+        return "\n\n".join(format_doc(r) + (f"\n{r['summary']}" if r["summary"] else "")
+                           for r in rows) or "the library is empty"
+
+    def t_doc_read(self, ref: str, page: int = 1, find: str = "") -> str:
+        ref = str(ref).strip()
+        if ref.lstrip("#").isdigit():
+            row = self.store.doc(int(ref.lstrip("#")))
+            if row is None:
+                return f"no document #{ref.lstrip('#')}"
+            head, text = format_doc(row), self.library.text(row["id"])
+        else:
+            head, text = ref, self.library.upload_text(ref)
+            if not text:
+                return (f"{ref}: no text could be read from this file (a scan or a picture?). "
+                        "Look at the file itself if you can.")
+        if find.strip():
+            return f"{head}\n\n" + (find_in(text, find) or f"nothing about “{find}” in this document")
+        pages = pages_of(text)
+        number = min(max(int(page or 1), 1), len(pages))
+        return f"{head} — page {number} of {len(pages)}\n\n{pages[number - 1]}"
+
+    def t_doc_save(self, files: list[str], title: str, summary: str = "", kind: str = "",
+                   expires: str = "", text: str = "") -> str:
+        if isinstance(files, str):
+            files = [files]
+        doc_id = self.library.save(files, title, kind, summary, expires, text, self.actor)
+        return f"kept as {format_doc(self.store.doc(doc_id))}"
+
+    def t_doc_update(self, id: int, title: str | None = None, kind: str | None = None,
+                     summary: str | None = None, expires: str | None = None) -> str:
+        fields = {"title": title and title.strip()[:200], "kind": kind and kind.strip()[:40],
+                  "summary": summary and summary.strip()}
+        fields = {k: v for k, v in fields.items() if v}
+        if expires is not None:
+            fields["expires"] = clean_due(expires)[:10]
+        if not self.store.update_doc(int(id), **fields):
+            return f"no document #{id}, or nothing to change"
+        return f"changed: {format_doc(self.store.doc(int(id)))}"
+
+    def t_doc_delete(self, id: int) -> str:
+        return f"removed document #{id}" if self.library.delete(int(id)) else f"no document #{id}"
+
     def t_history_search(self, query: str) -> str:
         rows = self.store.search_messages(self.conv_id, query)
         return "\n".join(
@@ -224,6 +336,13 @@ def format_item(row) -> str:
     return " ".join(parts) + (f" — {row['who']}" if row["who"] else "")
 
 
+def format_doc(row) -> str:
+    bits = [f"#{row['id']}", f"[{row['kind']}]" if row["kind"] else "", row["title"],
+            f"(ends {row['expires']})" if row["expires"] else "",
+            f"— {len(pages_of('x' * row['chars']))} page(s) of text"]
+    return " ".join(b for b in bits if b)
+
+
 def format_tasks(store: Store, cfg: Config, conv_id: int) -> str:
     lines = []
     for t in store.tasks(conv_id):
@@ -233,9 +352,9 @@ def format_tasks(store: Store, cfg: Config, conv_id: int) -> str:
     return "\n".join(lines)
 
 
-def serve(cfg: Config, conv_id: int, actor: str, stdin=None, stdout=None) -> None:
+def serve(cfg: Config, conv_id: int, actor: str, stdin=None, stdout=None, chat_id: str = "") -> None:
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
-    tools = Tools(cfg, Store(cfg.db_path), conv_id, actor)
+    tools = Tools(cfg, Store(cfg.db_path), conv_id, actor, chat_id)
 
     def reply(msg_id, result=None, error=None):
         out = {"jsonrpc": "2.0", "id": msg_id}

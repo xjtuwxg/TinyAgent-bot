@@ -220,6 +220,10 @@ class Config:
         return self.home / "media"
 
     @property
+    def docs_dir(self) -> Path:
+        return self.home / "docs"
+
+    @property
     def config_path(self) -> Path:
         return self.home / "config.toml"
 

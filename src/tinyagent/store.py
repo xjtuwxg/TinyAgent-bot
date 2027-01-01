@@ -72,6 +72,17 @@ CREATE TABLE IF NOT EXISTS topics (
     created REAL NOT NULL,
     PRIMARY KEY (conv_id, name)
 );
+CREATE TABLE IF NOT EXISTS docs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    expires TEXT NOT NULL DEFAULT '',
+    files TEXT NOT NULL DEFAULT '[]',
+    chars INTEGER NOT NULL DEFAULT 0,
+    added_by TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -110,6 +121,12 @@ class Store:
                 have = [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
                 if column not in have:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            # Whether the document library is open in a chat: NULL until decided.
+            if "docs" not in [r["name"] for r in db.execute("PRAGMA table_info(chats)")]:
+                try:
+                    db.execute("ALTER TABLE chats ADD COLUMN docs INTEGER")
+                except sqlite3.OperationalError:
+                    pass   # another process of ours added it a moment ago
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -348,6 +365,32 @@ class Store:
 
     def delete_queued_rule(self, rule_id: str) -> None:
         self._run("DELETE FROM mail_queue WHERE rule_id = ?", rule_id)
+
+    # --- the document library ----------------------------------------------
+    def set_chat_docs(self, chat_id: str, on: bool) -> None:
+        self._run("UPDATE chats SET docs = ? WHERE chat_id = ?", 1 if on else 0, chat_id)
+
+    def add_doc(self, title: str, kind: str, summary: str, expires: str, added_by: str) -> int:
+        return self._run("INSERT INTO docs (title, kind, summary, expires, added_by, created)"
+                         " VALUES (?, ?, ?, ?, ?, ?)", title, kind, summary, expires, added_by, time.time())
+
+    def doc(self, doc_id: int) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM docs WHERE id = ?", doc_id)
+
+    def docs(self) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM docs ORDER BY kind, title, id")
+
+    def update_doc(self, doc_id: int, **fields) -> bool:
+        fields = {k: v for k, v in fields.items()
+                  if k in ("title", "kind", "summary", "expires", "files", "chars")}
+        if not fields or self.doc(doc_id) is None:
+            return False
+        self._run(f"UPDATE docs SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?",
+                  *fields.values(), doc_id)
+        return True
+
+    def delete_doc(self, doc_id: int) -> None:
+        self._run("DELETE FROM docs WHERE id = ?", doc_id)
 
     # --- the list ----------------------------------------------------------
     # One list per agent, shared by all its chats: dated events and things to

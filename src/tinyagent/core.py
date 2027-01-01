@@ -48,6 +48,7 @@ Owner only:
 /disable — stop working in this chat
 /allow <chat id> — accept a person who sent /start
 /chats — list known chats
+/docs [on|off] — whether the document library may be used in this chat
 /mail — where email goes · /mail here [rule] · /mail off [rule]"""
 
 SYSTEM = """You are tinyagent, a personal assistant that people talk to through {channel}.
@@ -60,6 +61,7 @@ You have tools from the `tinyagent` MCP server:
 - memory_save / memory_search / memory_delete: long-term memory for this conversation. Save facts proactively when someone tells you something worth knowing later, and always when asked to remember or note something. In a shared conversation, say who the fact is about.
 - task_create / task_list / task_cancel: reminders and recurring jobs. Work out the absolute time from the current time given. After creating one, confirm the time back in plain words.
 - todo_add / todo_list / todo_done / todo_update / todo_delete: one shared list of dated events and things to do, the same in every chat. Look there when asked what is coming up or what is still open, and put things there when asked to note an event or something to get done. Give dates as real dates worked out from the current time.
+- doc_list / doc_read / doc_save / doc_update / doc_delete: the library of documents kept for good — insurance policies, contracts, warranties. A line "[file: path]" in the transcript is a document someone sent; doc_read shows its text. Keep one with doc_save when asked to, or when it plainly is a policy or contract sent to be kept, and say what you stored. To answer about cover, costs or terms, look in the library first and answer from the document's own words, naming the section; say so when the document does not settle the question. Whether a provider is in network is not in a policy: give the network's name, look it up if you can, and say it must be confirmed with the insurer or the provider. For a bill, compare it line by line with the policy, list what looks wrong or unclear and what to ask; you do not know how much of a deductible is already used unless told.
 - history_search: look up older messages that are no longer in the transcript below.
 Only claim something was remembered or scheduled after the tool call succeeded.
 
@@ -83,6 +85,7 @@ class Incoming:
     channel: str = "WhatsApp"
     chat_name: str = ""
     images: list[str] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)   # documents sent along, saved by the channel
     addressed: bool = False   # the channel itself says this message is for the agent (a mention, a reply)
     sender_id: str = ""       # stable id of the sender within the channel, when the channel has one
 
@@ -149,7 +152,7 @@ class App:
     # --- input -------------------------------------------------------------
     def handle(self, msg: Incoming) -> None:
         text = msg.text.strip()
-        if not text and not msg.images:
+        if not text and not msg.images and not msg.files:
             return
         chat = self.store.chat(msg.chat_id)
         # Auto-enable the owner's private line to the agent: the "message
@@ -157,6 +160,11 @@ class App:
         if chat is None and (msg.is_self_chat or
                              (msg.is_owner and not msg.is_group and not msg.from_me)):
             chat = self.store.enable_chat(msg.chat_id, "always", msg.chat_name or msg.sender)
+        # The owner's private line is where the document library is open unless they say otherwise.
+        if (chat is not None and chat["docs"] is None
+                and (msg.is_self_chat or (msg.is_owner and not msg.is_group and not msg.from_me))):
+            self.store.set_chat_docs(msg.chat_id, True)
+            chat = self.store.chat(msg.chat_id)
 
         if text.startswith("/"):
             if self.command(msg, chat, text):
@@ -201,6 +209,8 @@ class App:
         stored = text
         if msg.images:
             stored = (text + "\n" if text else "") + "\n".join(f"[image: {p}]" for p in msg.images)
+        if msg.files:
+            stored = (stored + "\n" if stored else "") + "\n".join(f"[file: {p}]" for p in msg.files)
         self.store.add_message(conv_id, "user", msg.sender, stored, msg.chat_id)
 
         trigger = self.cfg.trigger.lower()
@@ -307,7 +317,7 @@ class App:
                 req = backends.Request(
                     system=self.system_prompt(conv_id, channel or label_of(chat_id)),
                     prompt=self.user_prompt(conv_id, task_prompt),
-                    conv_id=conv_id, actor=actor, images=images or [],
+                    conv_id=conv_id, actor=actor, images=images or [], chat_id=chat_id,
                 )
                 try:
                     reply, used = backends.complete(self.cfg, req, conv["backend"] if conv else "")
@@ -430,6 +440,18 @@ class App:
                 say("Enabled. I answer every message here." if mode == "always" else
                     f"Enabled. I record this chat and answer messages containing {self.cfg.trigger}.")
                 return True
+            if name == "docs":
+                if chat is None or not chat["enabled"]:
+                    say("Enable me in this chat first (/enable).")
+                elif arg.lower() in ("on", "off"):
+                    self.store.set_chat_docs(msg.chat_id, arg.lower() == "on")
+                    say("The document library is open in this chat: anyone here can ask me about the "
+                        "documents in it and add to it." if arg.lower() == "on"
+                        else "The document library is closed in this chat.")
+                else:
+                    say(f"The document library is {'open' if chat['docs'] else 'closed'} in this chat "
+                        f"({len(self.store.docs())} documents). /docs on or /docs off changes that.")
+                return True
             if name == "disable":
                 self.store.disable_chat(msg.chat_id)
                 say("Disabled in this chat.")
@@ -473,7 +495,7 @@ class App:
                 return True
 
         if chat is None or not chat["enabled"]:
-            return name in ("enable", "disable", "allow", "chats", "start")
+            return name in ("enable", "disable", "allow", "chats", "start", "docs")
         conv_id = chat["conv_id"]
 
         if name == "help":

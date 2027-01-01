@@ -19,6 +19,7 @@ classifiers = [
 dependencies = [
     "croniter>=2.0",
     "neonize>=0.13.0",
+    "pypdf>=4.0",
 ]
 
 [project.urls]

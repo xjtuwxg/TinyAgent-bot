@@ -283,7 +283,7 @@ def cmd_mail(args) -> None:
 
 def cmd_mcp(args) -> None:
     from .mcp_server import serve
-    serve(load_config(), args.conv, args.actor)
+    serve(load_config(), args.conv, args.actor, chat_id=args.chat)
 
 
 def cmd_guide(args) -> None:
@@ -396,6 +396,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("mcp", help="(internal) MCP tool server spawned by the backend CLI")
     p.add_argument("--conv", type=int, required=True)
     p.add_argument("--actor", default="")
+    p.add_argument("--chat", default="")
     p.set_defaults(fn=cmd_mcp)
 
     args = parser.parse_args(argv)

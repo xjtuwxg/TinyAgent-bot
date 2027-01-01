@@ -38,6 +38,7 @@ class Request:
     conv_id: int
     actor: str
     images: list[str] = field(default_factory=list)
+    chat_id: str = ""   # where the message came from; decides what the tools may open
     # False for untrusted input (e.g. incoming email): the model gets no memory
     # or task tools, no web access, and a read-only sandbox without network.
     tools: bool = True
@@ -62,7 +63,8 @@ def order(cfg: Config, preferred: str = "") -> list[str]:
 
 
 def mcp_command(cfg: Config, req: Request) -> tuple[str, list[str], dict[str, str]]:
-    args = ["-m", "tinyagent", "mcp", "--conv", str(req.conv_id), "--actor", req.actor]
+    args = ["-m", "tinyagent", "mcp", "--conv", str(req.conv_id), "--actor", req.actor,
+            "--chat", req.chat_id]
     return sys.executable, args, {"TINYAGENT_HOME": str(cfg.home)}
 
 

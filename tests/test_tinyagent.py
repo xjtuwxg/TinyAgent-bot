@@ -552,6 +552,125 @@ def test_mail_puts_dated_things_on_the_list(env, monkeypatch):
     assert len(store.items()) == 2 and "🗓" not in sent[-1][1]
 
 
+def tiny_pdf(lines):
+    """A real one-page PDF saying `lines`, small enough to write by hand."""
+    text = "BT /F1 12 Tf 72 720 Td " + " ".join(f"({line}) Tj 0 -16 Td" for line in lines) + " ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+        " /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(text)} >>\nstream\n{text}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offsets = "%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    return out.encode("latin-1")
+
+
+def test_document_library(env):
+    from tinyagent.docs import CLOSED, receive
+    cfg, store, app, sent = env
+    pdf = receive(cfg, tiny_pdf(["VisionCare Plus 2027", "Network: EyeNet Choice",
+                                 "Frames: 150 dollar allowance every 24 months"]), "Vision ../policy?.pdf", "MSG1")
+    assert pdf.startswith(str(cfg.media_dir)) and pdf.endswith("MSG1-policy_.pdf")       # no way out of the folder
+    photo = receive(cfg, b"\xff\xd8 not really a jpeg", "card.jpg", "MSG2")
+    # The owner's own line has the library open without being asked; a group does not.
+    app.handle(msg("me", "Xiao", "keep this", is_self_chat=True, is_owner=True, files=[pdf]))
+    app.handle(msg("grp", "Xiao", "/enable", is_group=True, is_owner=True, from_me=True))
+    conv = store.chat("me")["conv_id"]
+    assert f"[file: {pdf}]" in app.user_prompt(conv)
+    assert store.chat("me")["docs"] == 1 and not store.chat("grp")["docs"]
+    mine = Tools(cfg, store, conv, "Xiao", "me")
+    theirs = Tools(cfg, store, store.chat("grp")["conv_id"], "Ann", "grp")
+    for name, args in (("doc_list", {}), ("doc_read", {"ref": "1"}), ("doc_delete", {"id": 1}),
+                       ("doc_save", {"files": [pdf], "title": "x", "summary": "y"})):
+        with pytest.raises(ValueError, match="not open in this chat"):
+            theirs.call(name, args)
+    with pytest.raises(ValueError, match="not open"):
+        Tools(cfg, store, conv, "Xiao").call("doc_list", {})                               # no chat, no library
+
+    assert "EyeNet Choice" in theirs.call("doc_read", {"ref": pdf})     # a file sent to a chat can be read there
+    assert mine.call("doc_list", {}) == "the library is empty"
+    assert "EyeNet Choice" in mine.call("doc_read", {"ref": pdf})
+    assert "no text could be read" in mine.call("doc_read", {"ref": photo})
+    for outside in (str(cfg.db_path), str(cfg.media_dir / ".." / "config.toml"), "/etc/passwd"):
+        with pytest.raises(ValueError, match="not a file that was sent"):
+            mine.call("doc_read", {"ref": outside})
+        with pytest.raises(ValueError, match="not a file that was sent"):
+            mine.call("doc_save", {"files": [outside], "title": "x", "summary": "y"})
+    with pytest.raises(ValueError, match="no text could be read"):
+        mine.call("doc_save", {"files": [photo], "title": "Member card", "summary": "ids"})
+    out = mine.call("doc_save", {"files": [pdf], "title": "VisionCare Plus 2027", "kind": "vision",
+                                 "summary": "Network EyeNet Choice. Frames $150 / 24 months.", "expires": "2027-12-31"})
+    assert out == "kept as #1 [vision] VisionCare Plus 2027 (ends 2027-12-31) — 1 page(s) of text"
+    card = mine.call("doc_save", {"files": [photo], "title": "Member card", "summary": "ids",
+                                  "text": "Member 12345, group 99"})                       # a photo, read by the model
+    assert card.startswith("kept as #2 Member card")
+    kept = sorted(p.name for p in cfg.docs_dir.iterdir())
+    assert kept == ["1-1-policy_.pdf", "1.txt", "2-1-card.jpg", "2.txt"]
+    listing = mine.call("doc_list", {})
+    assert "#1 [vision] VisionCare Plus 2027" in listing and "Frames $150 / 24 months." in listing
+    assert "page 1 of 1" in mine.call("doc_read", {"ref": "#1"}) and "150 dollar" in mine.call("doc_read", {"ref": 1})
+    found = mine.call("doc_read", {"ref": "1", "find": "frames allowance"})
+    assert "(page 1)" in found and "every 24 months" in found
+    assert "nothing about" in mine.call("doc_read", {"ref": "1", "find": "dental"})
+    assert mine.call("doc_read", {"ref": "2"}).endswith("Member 12345, group 99")
+    assert "(ends 2028-12-31)" in mine.call("doc_update", {"id": 1, "expires": "2028-12-31"})
+    assert mine.call("doc_read", {"ref": "9"}) == "no document #9"
+
+    # The owner opens it in the group; then the people there can ask too.
+    app.handle(msg("grp", "Ann", "/docs on", is_group=True))
+    assert not store.chat("grp")["docs"]
+    app.handle(msg("grp", "Xiao", "/docs on", is_group=True, is_owner=True, from_me=True))
+    assert "VisionCare" in theirs.call("doc_list", {})
+    app.handle(msg("grp", "Xiao", "/docs off", is_group=True, is_owner=True, from_me=True))
+    with pytest.raises(ValueError):
+        theirs.call("doc_list", {})
+
+    assert mine.call("doc_delete", {"id": 1}) == "removed document #1"
+    assert sorted(p.name for p in cfg.docs_dir.iterdir()) == ["2-1-card.jpg", "2.txt"]
+    assert mine.call("doc_delete", {"id": 1}) == "no document #1"
+
+
+def test_web_documents_page(ui, env):
+    import urllib.request
+    from tinyagent import web
+    from tinyagent.docs import Library, receive
+    call, cfg, store, tok, base = ui
+    store.enable_chat("123@g.us", "trigger", "Family")
+    pdf = receive(cfg, tiny_pdf(["Home policy HO-3", "Dwelling 400000"]), "home.pdf", "M1")
+    Library(cfg, store).save([pdf], "Home policy", "home", "Dwelling $400k", "2027-06-30", who="Xiao")
+    state = call("/api/state")[1]
+    assert state["docs"][0] | {"added": ""} == {"id": 1, "title": "Home policy", "kind": "home", "added": "",
+        "summary": "Dwelling $400k", "expires": "2027-06-30", "added_by": "Xiao", "files": ["home.pdf"]}
+    family = next(c for c in state["chats"] if c["chat_id"] == "123@g.us")
+    assert family["docs"] is False
+    assert call("/api/chat-docs", {"chat_id": "123@g.us", "on": True})[0] == 200
+    assert next(c for c in call("/api/state")[1]["chats"] if c["chat_id"] == "123@g.us")["docs"] is True
+    assert call("/api/chat-docs", {"chat_id": "nobody@g.us", "on": True})[0] == 400     # only where it works
+
+    def fetch(path, cookie=True):
+        req = urllib.request.Request(base + path)
+        if cookie:
+            req.add_header("Cookie", f"{web.COOKIE}={tok}")
+        try:
+            with urllib.request.urlopen(req) as res:
+                return res.status, res.read(), res.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), exc.headers
+    status, body, headers = fetch("/api/doc-file?id=1&n=1")
+    assert status == 200 and body.startswith(b"%PDF") and headers["Content-Type"] == "application/pdf"
+    assert fetch("/api/doc-file?id=1&n=1", cookie=False)[0] == 401                      # not without signing in
+    assert fetch("/api/doc-file?id=1&n=2")[0] == 400 and fetch("/api/doc-file?id=7&n=1")[0] == 400
+    assert call("/api/doc-delete", {"id": 1})[0] == 200
+    assert call("/api/state")[1]["docs"] == [] and not list(cfg.docs_dir.iterdir())
+
+
 def test_mail_daily_digest(env, monkeypatch):
     from tinyagent.mail import parse
     cfg, store, app, sent = env

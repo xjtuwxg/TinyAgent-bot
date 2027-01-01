@@ -22,10 +22,11 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from . import __version__, backends, instances
 from .channels import LABELS, channel_of
+from .docs import Library
 from .config import EDITABLE, SECRETS, Config, load_config, save_settings
 from .mcp_server import format_tasks
 from .schedule import clean_due, fmt_time
@@ -161,10 +162,25 @@ class Hub:
             "today": datetime.now(cfg.tz).strftime("%Y-%m-%d"),
             "items": [{k: r[k] for k in ("id", "title", "due", "who", "source")} | {"done": bool(r["done"])}
                       for r in self.store.items(time.time() - 14 * 86400)],
+            "docs": [{k: r[k] for k in ("id", "title", "kind", "summary", "expires", "added_by")}
+                     | {"files": [name.split("-", 2)[-1] for name in json.loads(r["files"] or "[]")],
+                        "added": fmt_time(r["created"], cfg.tz)[:10]} for r in self.store.docs()],
             "chats": self.chats(),
             "sessions": [dict(r) | {"last": fmt_time(r["last_ts"], cfg.tz) if r["last_ts"] else ""}
                          for r in self.store.conversations() if r["messages"]],
         }
+
+    def doc_file(self, doc_id: int, number: int) -> tuple[bytes, str, str]:
+        """One original file of a kept document: its bytes, content type and name."""
+        row = self.store.doc(doc_id)
+        names = json.loads(row["files"] or "[]") if row else []
+        if not 1 <= number <= len(names):
+            raise ValueError("no such file")
+        path = self.cfg.docs_dir / names[number - 1]
+        kinds = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                 ".txt": "text/plain; charset=utf-8"}
+        return path.read_bytes(), kinds.get(path.suffix.lower(), "application/octet-stream"), \
+            names[number - 1].split("-", 2)[-1]
 
     def overview(self) -> dict:
         cfg, store = self.cfg, self.store
@@ -188,6 +204,7 @@ class Hub:
                 "kind": kind, "channel": LABELS[channel_of(chat_id)],
                 "session": c["conv_id"] if c else None,
                 "mode": (c["mode"] if c["enabled"] else "off") if c else "off",
+                "docs": bool(c and c["docs"]),
             }
 
         for channel in self.channels.values():
@@ -329,6 +346,14 @@ class Hub:
             if instances.home_of(instances.clean_name(name)) == cfg.home:
                 raise ValueError("this is the agent you are looking at")
             instances.remove(name)
+        elif action == "chat-docs":
+            chat = store.chat(str(body.get("chat_id", "")))
+            if chat is None or not chat["enabled"]:
+                raise ValueError("switch the agent on in that chat first")
+            store.set_chat_docs(chat["chat_id"], bool(body.get("on")))
+            log.info("document library %s in %s", "opened" if body.get("on") else "closed", chat["chat_id"])
+        elif action == "doc-delete":
+            Library(self.cfg, store).delete(int(body["id"]))
         elif action == "item-save":
             title = str(body.get("title", "")).strip()[:200]
             if not title:
@@ -423,6 +448,12 @@ def make_handler(hub: Hub, tok: str):
                     self._send(200, page, "text/html; charset=utf-8")
                 elif url.path == "/api/state":
                     self._json(200, hub.state())
+                elif url.path == "/api/doc-file":
+                    query = parse_qs(url.query)
+                    data, kind, name = hub.doc_file(int(query.get("id", ["0"])[0]), int(query.get("n", ["1"])[0]))
+                    shown = "inline" if kind != "application/octet-stream" else "attachment"
+                    self._send(200, data, kind, {
+                        "Content-Disposition": f"{shown}; filename*=UTF-8''{quote(name)}"})
                 elif url.path == "/api/session":
                     self._json(200, hub.session(int(parse_qs(url.query).get("id", ["0"])[0])))
                 else:
