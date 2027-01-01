@@ -82,6 +82,7 @@
   label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
   .li-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .li-form input[type] { width: auto; margin: 0; } .li-form #li-title { flex: 1 1 240px; } .li-form #li-who { flex: 0 1 150px; }
+  #dc-form { margin-bottom: 6px; } #dc-form #dc-file { flex: 0 1 260px; min-width: 0; } #dc-form #dc-note { flex: 1 1 220px; } #dc-form select { width: auto; max-width: 220px; margin: 0; }
   .li-g { margin: 18px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); } .li-g:first-child { margin-top: 0; } .li-g.bad { color: var(--bad-text); }
   .li { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
   .li input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--brand); }
@@ -394,6 +395,13 @@
     <section class="card">
       <h2 data-t="dc_kept"></h2>
       <p class="lead" data-t="dc_lead"></p>
+      <div class="li-form" id="dc-form">
+        <input type="file" id="dc-file" accept=".pdf,.txt,.md,.csv,.html,.htm,.eml,.jpg,.jpeg,.png,.webp">
+        <input type="text" id="dc-note" maxlength="500">
+        <select id="dc-chat"></select>
+        <button class="primary" type="button" id="dc-send" data-t="dc_send"></button>
+      </div>
+      <p class="hint" id="dc-hint"></p>
       <div id="dc-body"></div>
     </section>
     <section class="card">
@@ -525,6 +533,11 @@ const T = {
     nav_docs: "Documents", sub_docs: "Policies and contracts the agent keeps and answers from",
     dc_kept: "Kept documents", dc_lead: "Send the agent a PDF or photos of a document and say “keep this” — it reads it, files it here with a page of key points, and answers from it later: “does my plan cover glasses?”, “is this bill right?”.",
     dc_empty: "Nothing kept yet.", dc_ends: "ends {0}", dc_added: "added {0} by {1}", dc_more: "Show all", dc_less: "Show less", dc_del_q: "Remove “{0}” and its files from the library?",
+    dc_send: "Upload", dc_note: "A note for the agent, e.g. “2027 vision plan”", dc_reply: "Answer in: {0}",
+    dc_up_hint: "One file at a time, up to 25 MB: a PDF, a text file or a photo. The agent reads it and answers in the chosen chat; the document shows up here when it is done, usually within a minute or two.",
+    dc_up_none: "To upload from here, first open the library in a chat below — the agent answers there.",
+    dc_pick: "Choose a file first.", dc_big: "That file is larger than 25 MB.", dc_sending: "Uploading…",
+    dc_sent: "Handed to the agent. It will answer in “{0}”.",
     dc_who: "Where it may be used", dc_who_lead: "These documents hold personal details. Only the chats switched on here can ask about them or add to them — everyone in such a chat can.",
     dc_no_chats: "Switch the agent on in a chat first (Chats).", dc_open: "Open the library in: {0}",
     nav_overview: "Overview", nav_chats: "Chats", nav_mail: "Email", nav_channels: "Channels", nav_model: "Model", nav_sessions: "Sessions & memory", nav_settings: "Settings",
@@ -624,6 +637,11 @@ const T = {
     nav_docs: "资料库", sub_docs: "agent 保存并据以回答的保单、合同等文件",
     dc_kept: "已保存的文件", dc_lead: "把 PDF 或文件的照片发给 agent，并说“存起来”。它会读完、归档到这里并写一页要点，以后据此回答：“我的保险能报销配眼镜吗”“这张账单对不对”。",
     dc_empty: "还没有保存任何文件。", dc_ends: "{0} 到期", dc_added: "{1} 于 {0} 添加", dc_more: "展开", dc_less: "收起", dc_del_q: "把“{0}”连同它的文件从资料库里删除？",
+    dc_send: "上传", dc_note: "给 agent 的一句说明，例如“2027 年眼科保险”", dc_reply: "回复到：{0}",
+    dc_up_hint: "一次一个文件，最大 25 MB：PDF、文本文件或照片。agent 读完后在所选聊天里回复；处理完文件会出现在这里，通常一两分钟。",
+    dc_up_none: "要从这里上传，先在下面对某个聊天开放资料库——agent 会在那里回复。",
+    dc_pick: "先选一个文件。", dc_big: "这个文件超过 25 MB。", dc_sending: "正在上传…",
+    dc_sent: "已交给 agent，它会在“{0}”里回复。",
     dc_who: "哪些聊天可以用", dc_who_lead: "这些文件里有个人信息。只有在这里打开的聊天才能查询和添加——打开后，那个聊天里的每个人都可以。",
     dc_no_chats: "先在“聊天”里让 agent 在某个聊天中工作。", dc_open: "在此聊天开放资料库：{0}",
     nav_overview: "总览", nav_chats: "聊天", nav_mail: "邮件", nav_channels: "渠道", nav_model: "模型与权限", nav_sessions: "会话与记忆", nav_settings: "设置",
@@ -1161,6 +1179,13 @@ function drawDocs(s) {
     return box;
   }) : [el("div", "empty", t("dc_empty"))]));
   const on = s.chats.filter(c => c.mode !== "off");
+  // Where the agent answers an upload: any chat the library is open in.
+  const open = on.filter(c => c.docs), pick = $("dc-chat"), was = pick.value;
+  pick.replaceChildren(...open.map(c => { const o = el("option", "", t("dc_reply", c.name + " · " + c.channel)); o.value = c.chat_id; return o; }));
+  if (open.some(c => c.chat_id === was)) pick.value = was;
+  $("dc-form").classList.toggle("hide", !open.length);
+  $("dc-note").placeholder = t("dc_note");
+  $("dc-hint").textContent = t(open.length ? "dc_up_hint" : "dc_up_none");
   $("dc-chats").replaceChildren(...(on.length ? on.map(c => {
     const row = el("div", "crow"), b = el("div", "b");
     b.append(el("b", "", c.name), el("small", "", t("k_" + c.kind) + " · " + c.channel));
@@ -1169,6 +1194,24 @@ function drawDocs(s) {
     row.append(b, tog); return row;
   }) : [el("div", "empty", t("dc_no_chats"))]));
 }
+
+$("dc-send").onclick = async () => {
+  const file = $("dc-file").files[0], button = $("dc-send");
+  if (!file) return toast(t("dc_pick"), false);
+  if (file.size > 25 * 1024 * 1024) return toast(t("dc_big"), false);
+  button.disabled = true; button.textContent = t("dc_sending");
+  try {
+    const res = await fetch("/api/doc-upload", {method: "POST", body: file, headers: {
+      "Content-Type": "application/octet-stream", "X-Tinyagent": "1", "X-Name": encodeURIComponent(file.name),
+      "X-Note": encodeURIComponent($("dc-note").value.trim()), "X-Chat": encodeURIComponent($("dc-chat").value)}});
+    if (res.status === 401) return location.reload();
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    $("dc-file").value = ""; $("dc-note").value = "";
+    toast(t("dc_sent", data.chat));
+  } catch (err) { oops(err); }
+  button.disabled = false; button.textContent = t("dc_send");
+};
 
 let liEdit = null, liSig = "";
 function liForm(item) {

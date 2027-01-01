@@ -671,6 +671,48 @@ def test_web_documents_page(ui, env):
     assert call("/api/state")[1]["docs"] == [] and not list(cfg.docs_dir.iterdir())
 
 
+def test_web_upload_goes_to_the_agent(ui, env, monkeypatch):
+    import urllib.request
+    from urllib.parse import quote
+    from tinyagent import backends, web
+    call, cfg, store, tok, base = ui
+    _, _, app, sent = env
+    asked = []
+    monkeypatch.setattr(backends, "complete", lambda cfg, req, preferred="": (asked.append(req), ("Kept it.", "echo"))[1])
+
+    def upload(data, name="vision.pdf", note="2027 年眼科保险", chat="me", header=True, size=None):
+        req = urllib.request.Request(base + "/api/doc-upload", data=data, headers={
+            "Cookie": f"{web.COOKIE}={tok}", "X-Name": quote(name), "X-Note": quote(note), "X-Chat": quote(chat)})
+        if header:
+            req.add_header("X-Tinyagent", "1")
+        if size:
+            req.add_header("Content-Length", str(size))
+        try:
+            with urllib.request.urlopen(req) as res:
+                return res.status, json.loads(res.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+    pdf = tiny_pdf(["Vision plan V-1", "Frames 150 every 12 months"])
+    assert upload(pdf)[0] == 400                                   # no chat has the library open yet
+    app.handle(msg("me", "Xiao", "hello", is_self_chat=True, is_owner=True, from_me=True))
+    asked.clear(), sent.clear()
+    assert upload(pdf, header=False)[0] == 403                     # only from our own page
+    assert upload(b"")[0] == 400 and upload(pdf, chat="nobody")[0] == 400
+    assert upload(b"x", size=26 * 1024 * 1024)[0] == 400           # too large, refused before it is read
+    status, body = upload(pdf, note="/docs off")
+    assert status == 200 and body["chat"] == "Xiao"
+    assert sent == [("me", "Kept it.")] and len(asked) == 1        # the agent answered in that chat
+    assert store.chat("me")["docs"] == 1                           # the note was not run as a command
+    prompt = asked[0].prompt
+    path = next(p for p in cfg.media_dir.iterdir() if p.name.endswith("vision.pdf"))
+    assert f"[file: {path}]" in prompt and "The owner's note: /docs off" in prompt
+    assert "Frames 150" in path.with_name(path.name + ".txt").read_text()
+    assert asked[0].chat_id == "me"
+    asked.clear()
+    assert upload(b"\x89PNG fake", name="card.png", note="")[0] == 200   # a photo goes in as a picture
+    assert asked[0].images and asked[0].images[0].endswith("card.png")
+
+
 def test_mail_daily_digest(env, monkeypatch):
     from tinyagent.mail import parse
     cfg, store, app, sent = env
@@ -867,7 +909,7 @@ def ui(env):
     from tinyagent import web
     cfg, store, app, sent = env
     cfg.web.port = 0
-    hub = web.Hub(cfg, store, {"whatsapp": FakeWA()})
+    hub = web.Hub(cfg, store, {"whatsapp": FakeWA()}, app=app)
     tok = web.token(cfg)
     server = web.ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(hub, tok))
     import threading

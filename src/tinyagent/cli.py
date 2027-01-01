@@ -108,7 +108,7 @@ def cmd_run(args) -> None:
     health = Health(app)
     health.start()
     if cfg.web.enabled:
-        web.serve(web.Hub(cfg, store, router.channels, mail, health))
+        web.serve(web.Hub(cfg, store, router.channels, mail, health, app))
     try:
         wa.run()  # the main thread belongs to WhatsApp, which also idles when switched off
     finally:

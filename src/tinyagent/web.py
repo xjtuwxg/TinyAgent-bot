@@ -22,11 +22,12 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
-from urllib.parse import parse_qs, quote, urlparse
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import __version__, backends, instances
 from .channels import LABELS, channel_of
-from .docs import Library
+from .docs import MAX_BYTES, Library, receive
 from .config import EDITABLE, SECRETS, Config, load_config, save_settings
 from .mcp_server import format_tasks
 from .schedule import clean_due, fmt_time
@@ -35,6 +36,7 @@ from .store import Store
 log = logging.getLogger("tinyagent.web")
 
 COOKIE = "tinyagent_token"
+IMAGES = (".jpg", ".jpeg", ".png", ".webp")
 
 
 def token(cfg: Config) -> str:
@@ -128,9 +130,11 @@ class Hub:
     each offers `state()`, `known_chats()` and `connected`. `mail` may be None.
     """
 
-    def __init__(self, cfg: Config, store: Store, channels: dict | None = None, mail=None, health=None):
+    def __init__(self, cfg: Config, store: Store, channels: dict | None = None, mail=None, health=None,
+                 app=None):
         self.cfg, self.store, self.channels, self.mail = cfg, store, channels or {}, mail
         self.health = health
+        self.app = app   # the running agent, for the things only it can do (reading an uploaded file)
         self.started = time.time()
 
     # --- reading -------------------------------------------------------------
@@ -181,6 +185,43 @@ class Hub:
                  ".txt": "text/plain; charset=utf-8"}
         return path.read_bytes(), kinds.get(path.suffix.lower(), "application/octet-stream"), \
             names[number - 1].split("-", 2)[-1]
+
+    def upload(self, data: bytes, name: str, note: str, chat_id: str) -> dict:
+        """A file chosen on the page: hand it to the agent as if the owner had sent it to `chat_id`.
+
+        The agent reads it, files it in the library and says so in that chat, which is
+        also where follow-up questions about it can be asked.
+        """
+        from .core import Incoming
+        if self.app is None:
+            raise ValueError("the agent is not running")
+        if not data:
+            raise ValueError("choose a file")
+        chat = self.store.chat(chat_id)
+        if chat is None or not chat["enabled"] or not chat["docs"]:
+            raise ValueError("open the library in a chat first: the agent answers there")
+        if not self.app.online(chat_id):
+            raise ValueError("that chat is offline right now, so the agent could not answer there")
+        path = receive(self.cfg, data, name, f"web{int(time.time() * 1000)}")
+        picture = path.lower().endswith(IMAGES)
+        note = " ".join(note.split())[:500]
+        # Never starts with "/", so a note can not be taken for a command.
+        text = ("(From the settings page: the owner uploaded this file to be kept in the document library. "
+                "Read it, keep it with its key points, then say briefly what you kept.)"
+                + (f"\nThe owner's note: {note}" if note else ""))
+        msg = Incoming(chat_id=chat_id, sender="Owner", text=text, is_owner=True, from_me=True,
+                       is_group=chat_id.endswith("@g.us") or chat_id.startswith("tg:-"),
+                       channel=LABELS[channel_of(chat_id)], chat_name=chat["name"] or "", addressed=True,
+                       images=[path] if picture else [], files=[] if picture else [path])
+        log.info("a file uploaded on the settings page (%s, %d bytes) goes to %s", Path(path).name, len(data), chat_id)
+
+        def work():
+            try:
+                self.app.handle(msg)
+            except Exception:
+                log.exception("the uploaded file %s could not be handled", Path(path).name)
+        self.app.background(work)
+        return {"chat": chat["name"] or chat_id}
 
     def overview(self) -> dict:
         cfg, store = self.cfg, self.store
@@ -475,6 +516,17 @@ def make_handler(hub: Hub, tok: str):
                 self._json(404, {"error": "not found"})
                 return
             try:
+                if url.path == "/api/doc-upload":
+                    # The one request that is not JSON: the file is the body, its name and
+                    # the note ride in headers (percent-encoded, headers being ASCII).
+                    size = int(self.headers.get("Content-Length") or 0)
+                    if size > MAX_BYTES:
+                        self.close_connection = True   # the body is not read
+                        raise ValueError(f"file is larger than {MAX_BYTES // 1024 // 1024} MB")
+                    head = lambda key: unquote(self.headers.get(key, ""))
+                    self._json(200, {"ok": True, **hub.upload(self.rfile.read(size), head("X-Name") or "file",
+                                                              head("X-Note"), head("X-Chat"))})
+                    return
                 length = min(int(self.headers.get("Content-Length") or 0), 1_000_000)
                 body = json.loads(self.rfile.read(length) or b"{}")
                 body["_host"] = self.headers.get("Host", "")

@@ -22,7 +22,7 @@
 - 💬 **Chat from your phone** — WhatsApp, Telegram or WeChat; ask questions, search the web, send a picture
 - 🧠 **Memory** — "remember I'm allergic to peanuts" sticks across conversations
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
-- 📄 **A document library** — send a policy or contract as a PDF or photos and say "keep this"; later ask "does my plan cover glasses?" or "is this bill right?" and it answers from the document's own words. Open only in the chats you choose
+- 📄 **A document library** — send a policy or contract as a PDF or photos and say "keep this" (or upload it on the settings page); later ask "does my plan cover glasses?" or "is this bill right?" and it answers from the document's own words. Open only in the chats you choose
 - 🗓 **A shared list** — dated events and things to do, the same in every chat: "what is on this week?", "the form is handed in"; email summaries add to it, and the settings page shows it
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list
 - 📧 **Email in** — watch your mailboxes and route mail to chats by rule: school emails one by one with reminders, local news as a daily digest ([setup](https://github.com/xjtuwxg/TinyAgent-bot/blob/main/docs/email.md))
