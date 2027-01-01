@@ -18,6 +18,7 @@ from .config import Config, digits
 from .core import App, Incoming
 from .docs import MAX_BYTES, receive
 from .store import Store
+from .voice import hear
 
 log = logging.getLogger("tinyagent.whatsapp")
 
@@ -373,6 +374,16 @@ class WhatsApp:
             except Exception as exc:
                 log.warning("could not keep the document %r: %s", doc.fileName, exc)
                 text = (text + "\n" if text else "") + f"[a file, {doc.fileName or 'unnamed'}, could not be received: {exc}]"
+        # Speech is only worth the work where every message is answered.
+        audio = ev.Message.audioMessage
+        if (known and known["enabled"] and known["mode"] == "always" and self.cfg.voice.enabled
+                and audio.ListFields()):
+            try:
+                said = hear(self.cfg, self.client.download_any(ev.Message), info.ID, audio.seconds)
+            except Exception as exc:
+                log.warning("could not fetch a voice message: %s", exc)
+                said = f"[a voice message that could not be listened to: {exc}]"
+            text = (text + "\n" if text else "") + said
         log.info("message in %s from %s (from_me=%s self=%s enabled=%s, %d chars)", chat_id, name,
                  from_me, is_self, bool(known and known["enabled"]), len(text))
         if not text and not images and not files:

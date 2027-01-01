@@ -271,6 +271,10 @@ class Store:
             "SELECT * FROM messages WHERE conv_id = ? ORDER BY id DESC LIMIT ?", conv_id, limit
         )[::-1]
 
+    def messages_from(self, sender: str, since: float) -> list[sqlite3.Row]:
+        """What one sender wrote in any conversation since a time, oldest first."""
+        return self._all("SELECT * FROM messages WHERE sender = ? AND ts >= ? ORDER BY id", sender, since)
+
     def conversations(self) -> list[sqlite3.Row]:
         return self._all(
             "SELECT c.id, c.backend, c.cutoff,"
@@ -327,6 +331,11 @@ class Store:
         return self._all(
             "SELECT * FROM tasks WHERE conv_id = ? AND next_run IS NOT NULL ORDER BY next_run", conv_id
         )
+
+    def tasks_between(self, start: float, end: float) -> list[sqlite3.Row]:
+        """Tasks of every conversation that fire in a stretch of time, soonest first."""
+        return self._all("SELECT * FROM tasks WHERE next_run IS NOT NULL AND next_run > ? AND next_run <= ?"
+                         " ORDER BY next_run", start, end)
 
     def due_tasks(self, now: float) -> list[sqlite3.Row]:
         return self._all(

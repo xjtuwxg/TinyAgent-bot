@@ -21,6 +21,7 @@ from .config import Config, save_settings
 from .core import App, Incoming
 from .docs import receive
 from .store import Store
+from .voice import hear
 
 log = logging.getLogger("tinyagent.telegram")
 
@@ -210,6 +211,19 @@ class Telegram:
             except Exception as exc:
                 log.warning("could not fetch the Telegram document %r: %s", fname, exc)
                 text = (text + "\n" if text else "") + f"[a file, {fname}, could not be received: {exc}]"
+        spoken = message.get("voice") or message.get("audio")
+        # Speech is only worth the work where it will be answered.
+        if (known and known["enabled"] and spoken and self.cfg.voice.enabled
+                and (known["mode"] == "always" or addressed)):
+            try:
+                if spoken.get("file_size", 0) > TG_MAX_BYTES:
+                    raise ValueError("the recording is too large")
+                said = hear(self.cfg, self.fetch(spoken["file_id"])[0],
+                            f"tg-{spoken.get('file_unique_id', int(time.time()))}", spoken.get("duration", 0))
+            except Exception as exc:
+                log.warning("could not fetch a Telegram voice message: %s", exc)
+                said = f"[a voice message that could not be listened to: {exc}]"
+            text = (text + "\n" if text else "") + said
         if not text and not images and not files:
             return
         log.info("message in %s from %s (enabled=%s, %d chars)", chat_id, name,
@@ -220,11 +234,15 @@ class Telegram:
             addressed=addressed,
         ))
 
-    def download_file(self, file_id: str, name: str) -> str:
+    def fetch(self, file_id: str) -> tuple[bytes, dict]:
         info = self.call("getFile", file_id=file_id)
         url = f"{self.cfg.telegram.api}/file/bot{self.cfg.telegram.token}/{info['file_path']}"
         with urllib.request.urlopen(url, timeout=60) as res:
-            return receive(self.cfg, res.read(), name, f"tg-{info.get('file_unique_id', int(time.time()))}")
+            return res.read(), info
+
+    def download_file(self, file_id: str, name: str) -> str:
+        data, info = self.fetch(file_id)
+        return receive(self.cfg, data, name, f"tg-{info.get('file_unique_id', int(time.time()))}")
 
     def download(self, file_id: str) -> str:
         info = self.call("getFile", file_id=file_id)

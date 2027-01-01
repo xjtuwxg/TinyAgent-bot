@@ -107,9 +107,10 @@
   button.danger { color: var(--bad); border-color: var(--bad-line); }
   button:disabled { opacity: .55; cursor: default; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  .br-what { display: flex; flex-wrap: wrap; gap: 0 22px; } .br-what .check { margin-top: 6px; font-weight: 500; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
-  .note { font-size: 14px; color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); } .note.warn { color: var(--warn); }
   .msg { font-size: 14px; overflow-wrap: anywhere; }
   .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad-text); }
   .qr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
@@ -440,6 +441,49 @@
     </div>
   </section>
   <section class="card">
+    <div class="head"><h2 data-t="br_title"></h2>
+      <label class="switch"><input type="checkbox" id="br-on"><span data-t="br_on"></span></label></div>
+    <p class="lead" data-t="br_lead"></p>
+    <div class="two">
+      <div><label for="br-time" data-t="br_time"></label><input type="time" id="br-time"></div>
+      <div><label for="br-chat" data-t="br_chat"></label><select id="br-chat"></select></div>
+    </div>
+    <label data-t="br_what"></label>
+    <div class="br-what">
+      <label class="check"><input type="checkbox" id="br-items"><span data-t="br_items"></span></label>
+      <label class="check"><input type="checkbox" id="br-reminders"><span data-t="br_reminders"></span></label>
+      <label class="check"><input type="checkbox" id="br-docs"><span data-t="br_docs"></span></label>
+      <label class="check"><input type="checkbox" id="br-mail"><span data-t="br_mail"></span></label>
+    </div>
+    <p class="hint" data-t="br_what_hint"></p>
+    <label for="br-extra" data-t="br_extra"></label>
+    <input type="text" id="br-extra" maxlength="500">
+    <p class="hint" data-t="br_extra_hint"></p>
+    <div class="two">
+      <div><label for="br-lang" data-t="br_lang"></label><input type="text" id="br-lang" autocomplete="off"></div>
+      <div><label class="check" style="margin-top:34px"><input type="checkbox" id="br-quiet"><span data-t="br_quiet"></span></label></div>
+    </div>
+    <div class="row">
+      <button class="primary" type="button" id="br-save" data-t="save"></button>
+      <button type="button" id="br-now" data-t="br_now"></button>
+      <span class="msg" id="br-msg"></span>
+    </div>
+  </section>
+  <section class="card">
+    <div class="head"><h2 data-t="vo_title"></h2>
+      <label class="switch"><input type="checkbox" id="vo-on"><span data-t="vo_on"></span></label></div>
+    <p class="lead" data-t="vo_lead"></p>
+    <p class="note" id="vo-status"></p>
+    <div class="two">
+      <div><label for="vo-model" data-t="vo_model"></label><select id="vo-model"></select><p class="hint" data-t="vo_model_hint"></p></div>
+      <div><label for="vo-lang" data-t="vo_lang"></label><input type="text" id="vo-lang" autocomplete="off" placeholder="zh"><p class="hint" data-t="vo_lang_hint"></p></div>
+    </div>
+    <div class="row">
+      <button class="primary" type="button" id="vo-save" data-t="save"></button>
+      <span class="msg" id="vo-msg"></span>
+    </div>
+  </section>
+  <section class="card">
     <h2 data-t="inst_title"></h2>
     <p class="lead" data-t="inst_lead"></p>
     <div class="list" id="instances"></div>
@@ -520,6 +564,22 @@ const T = {
     data_title: "What it knows", data_lead: "Sessions with their memories, reminders and recent messages.",
     sess: "Session {0}", sess_meta: "{0} messages · {1} memories · {2} reminders · last {3}",
     h_mem: "Memories", h_tasks: "Reminders and tasks", h_topics: "Topics", h_msgs: "Recent messages", none: "Nothing yet.", del: "Delete", loading: "Loading…",
+    br_title: "Daily briefing", br_on: "Send it every day",
+    br_lead: "One message each morning with what the day holds. The facts come from the agent's own records; the model only writes them up.",
+    br_time: "Time", br_chat: "Send it to", br_no_chat: "Choose a chat…", br_what: "What goes in",
+    br_items: "The list: overdue, today, next 7 days", br_reminders: "Today's reminders", br_docs: "Documents running out within 30 days", br_mail: "Email summaries of the last 24 hours",
+    br_what_hint: "Reminders and email summaries come from every chat of this agent, so send the briefing to a chat whose members may see them all.",
+    br_extra: "Your own standing request (optional)", br_extra_ph: "e.g. Add today's weather in Chicago and whether the kids need a coat",
+    br_extra_hint: "Added to every briefing. With a request here the agent may look things up on the web, and a briefing goes out every day.",
+    br_lang: "Language", br_lang_ph: "e.g. Chinese", br_quiet: "Send nothing on a day with nothing to say",
+    br_now: "Send one now", br_sending: "Writing the briefing…", br_sent: "Sent.",
+    vo_title: "Voice messages", vo_on: "Listen to voice messages",
+    vo_lead: "Speak to the agent in WhatsApp or Telegram instead of typing. The recording is turned into text on this machine and then dropped; nothing is sent to a speech service. Only in chats where the agent answers everything.",
+    vo_ready: "Ready. The speech model is downloaded the first time a voice message arrives, so the first answer is slow.",
+    vo_missing: "Not set up on this machine yet. Run this where tinyagent is installed, then restart it: {0}",
+    vo_model: "Speech model", vo_model_hint: "Bigger hears better and is slower. “small” suits a small machine.",
+    vo_m_tiny: "tiny — fastest, rough", vo_m_base: "base — fast", vo_m_small: "small — recommended", vo_m_medium: "medium — best, slow and 1.5 GB",
+    vo_lang: "Language spoken", vo_lang_hint: "A code like zh or en. Leave empty if you mix languages: the agent tells them apart itself.",
     inst_title: "Agents for other people", inst_lead: "Give someone their own, separate agent on this machine: their own WhatsApp or Telegram, conversations, memories and settings. It shares only this machine's model subscription.",
     inst_name: "A short name for theirs", inst_add: "Add an agent", inst_this: "this one", inst_run: "running", inst_stop: "stopped", inst_port: "port {0}", inst_remove: "Stop", inst_remove_confirm: "Stop the agent “{0}”? Its data is kept on the machine.",
     inst_made: "Started “{0}”. Open its settings page to link an account — give this link to its owner and keep it private. It is shown only once; later, run  tinyagent -i {0} web  on the machine.", inst_open: "Open its settings page", inst_copy: "Copy link", inst_copied: "Copied",
@@ -624,6 +684,22 @@ const T = {
     data_title: "它知道什么", data_lead: "各个会话的记忆、提醒和最近的消息。",
     sess: "会话 {0}", sess_meta: "{0} 条消息 · {1} 条记忆 · {2} 个提醒 · 最近 {3}",
     h_mem: "记忆", h_tasks: "提醒和任务", h_topics: "话题", h_msgs: "最近的消息", none: "暂无。", del: "删除", loading: "加载中……",
+    br_title: "每日简报", br_on: "每天发送",
+    br_lead: "每天早上发一条消息，告诉你今天有什么事。内容取自 agent 自己的记录，模型只负责把它写成一段话。",
+    br_time: "时间", br_chat: "发到", br_no_chat: "选择一个聊天…", br_what: "包含哪些内容",
+    br_items: "清单：已过期、今天、未来 7 天", br_reminders: "今天的提醒", br_docs: "30 天内到期的资料", br_mail: "过去 24 小时的邮件摘要",
+    br_what_hint: "提醒和邮件摘要取自这个 agent 的所有聊天，所以请把简报发到成员都可以看这些内容的聊天。",
+    br_extra: "你自己的固定要求（可不填）", br_extra_ph: "例如：加上芝加哥今天的天气，孩子要不要穿外套",
+    br_extra_hint: "每次简报都会照做。填了这一项，agent 可以上网查资料，而且每天都会发。",
+    br_lang: "语言", br_lang_ph: "例如：中文", br_quiet: "没有内容的那天不发",
+    br_now: "现在发一条", br_sending: "正在写简报…", br_sent: "已发送。",
+    vo_title: "语音消息", vo_on: "听语音消息",
+    vo_lead: "在 WhatsApp 或 Telegram 里直接对 agent 说话，不用打字。录音在这台机器上转成文字后即删除，不会发给任何语音服务。只在 agent 每条都回的聊天里生效。",
+    vo_ready: "已就绪。语音模型在收到第一条语音时下载，所以第一次回复会比较慢。",
+    vo_missing: "这台机器上还没有装好。在安装 tinyagent 的地方运行下面的命令，然后重启：{0}",
+    vo_model: "语音模型", vo_model_hint: "越大听得越准，也越慢。小机器用 small 比较合适。",
+    vo_m_tiny: "tiny：最快，比较粗糙", vo_m_base: "base：快", vo_m_small: "small：推荐", vo_m_medium: "medium：最准，慢，1.5 GB",
+    vo_lang: "说的语言", vo_lang_hint: "填 zh、en 这样的代码。中英文混着说就留空，agent 会自己分辨。",
     inst_title: "给其他人的 agent", inst_lead: "在这台机器上给另一个人一个完全独立的 agent：有自己的 WhatsApp 或 Telegram、对话、记忆和设置。只共用这台机器的模型订阅。",
     inst_name: "给它起个简短的名字", inst_add: "添加一个 agent", inst_this: "当前这个", inst_run: "运行中", inst_stop: "已停止", inst_port: "端口 {0}", inst_remove: "停止", inst_remove_confirm: "停止名为“{0}”的 agent？它的数据会保留在机器上。",
     inst_made: "已启动“{0}”。打开它的设置页面去关联账号——把这个链接交给它的主人，并注意保密。链接只显示这一次；以后需要在机器上运行  tinyagent -i {0} web  获取。", inst_open: "打开它的设置页面", inst_copy: "复制链接", inst_copied: "已复制",
@@ -798,6 +874,18 @@ function fillForms(s) {
   $("tg-token").value = ""; $("tg-token").placeholder = s.saved["telegram.token"] ? t("tg_token_saved") : "123456789:AA…";
   $("wa-on").checked = st["whatsapp.enabled"]; $("tg-on").checked = st["telegram.enabled"];
   $("wx-on").checked = st["wechat.enabled"];
+  const brChat = $("br-chat"), none = el("option", "", t("br_no_chat")); none.value = "";
+  brChat.replaceChildren(none, ...s.chats.filter(c => c.mode !== "off").map(c => { const o = el("option", "", c.name + " · " + c.channel); o.value = c.chat_id; return o; }));
+  brChat.value = [...brChat.options].some(o => o.value === st["brief.chat"]) ? st["brief.chat"] : "";
+  $("br-on").checked = st["brief.enabled"]; $("br-time").value = st["brief.time"];
+  for (const k of ["items", "reminders", "docs", "mail", "quiet"]) $("br-" + k).checked = st["brief." + k];
+  $("br-extra").value = st["brief.extra"]; $("br-extra").placeholder = t("br_extra_ph");
+  $("br-lang").value = st["brief.language"]; $("br-lang").placeholder = t("br_lang_ph");
+  $("vo-on").checked = st["voice.enabled"]; $("vo-lang").value = st["voice.language"];
+  $("vo-model").replaceChildren(...["tiny", "base", "small", "medium"].map(m => { const o = el("option", "", t("vo_m_" + m)); o.value = m; return o; }));
+  $("vo-model").value = st["voice.model"];
+  $("vo-status").textContent = s.voice.installed ? t("vo_ready") : t("vo_missing", s.voice.install);
+  $("vo-status").className = "note" + (s.voice.installed ? "" : " warn");
   $("trigger").value = st.trigger; $("prefix").value = st.reply_prefix; $("tz").value = st.timezone;
   $("idle").value = st.auto_new_hours;
 }
@@ -1366,6 +1454,24 @@ $("gen-save").addEventListener("click", e => run(e.target, "gen-msg", async () =
   await api("/api/settings", {changes: {trigger: $("trigger").value, reply_prefix: $("prefix").value, timezone: $("tz").value, auto_new_hours: Number($("idle").value || 0)}});
   formsLoaded = false;
 }));
+
+const briefChanges = () => ({"brief.enabled": $("br-on").checked, "brief.time": $("br-time").value || "07:00", "brief.chat": $("br-chat").value,
+  "brief.items": $("br-items").checked, "brief.reminders": $("br-reminders").checked, "brief.docs": $("br-docs").checked, "brief.mail": $("br-mail").checked,
+  "brief.quiet": $("br-quiet").checked, "brief.language": $("br-lang").value.trim(), "brief.extra": $("br-extra").value.trim()});
+$("br-save").addEventListener("click", e => run(e.target, "br-msg", async () => {
+  if ($("br-on").checked && !$("br-chat").value) throw new Error(t("br_no_chat"));
+  await api("/api/settings", {changes: briefChanges()}); formsLoaded = false;
+}));
+$("br-on").addEventListener("change", e => { if (!e.target.checked || $("br-chat").value) $("br-save").click(); });
+// "Send one now" uses what is on the form, so it is saved first.
+$("br-now").addEventListener("click", e => { say("br-msg", t("br_sending"), true); run(e.target, "br-msg", async () => {
+  if (!$("br-chat").value) throw new Error(t("br_no_chat"));
+  await api("/api/settings", {changes: briefChanges()}); await api("/api/brief-now", {}); return t("br_sent");
+}); });
+$("vo-save").addEventListener("click", e => run(e.target, "vo-msg", async () => {
+  await api("/api/settings", {changes: {"voice.enabled": $("vo-on").checked, "voice.model": $("vo-model").value, "voice.language": $("vo-lang").value.trim()}}); formsLoaded = false;
+}));
+$("vo-on").addEventListener("change", () => $("vo-save").click());
 
 $("inst-add").addEventListener("click", async e => {
   const b = e.target; b.disabled = true; $("inst-msg").textContent = "";

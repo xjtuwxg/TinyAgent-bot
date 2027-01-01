@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 
+from . import brief
 from .core import App
 from .schedule import next_cron
 
@@ -39,6 +40,10 @@ class Scheduler:
     def tick(self, now: float | None = None) -> int:
         now = now or time.time()
         ran = 0
+        try:
+            brief.tick(self.app, now)
+        except Exception:
+            log.exception("the daily briefing could not be started")
         for task in self.app.store.due_tasks(now):
             if self.app.store.chats_of(task["conv_id"]) and not self.app.reachable(task["conv_id"]):
                 continue  # its channel is offline right now; keep the task for when it is back

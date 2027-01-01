@@ -28,6 +28,8 @@ Issues = "https://github.com/xjtuwxg/TinyAgent-bot/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Speech to text for voice messages, on this machine. Optional: it brings a speech model with it.
+voice = ["faster-whisper>=1.0"]
 
 [project.scripts]
 tinyagent = "tinyagent.cli:main"

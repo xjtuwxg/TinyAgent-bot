@@ -25,7 +25,7 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import __version__, backends, instances
+from . import __version__, backends, brief, instances, voice
 from .channels import LABELS, channel_of
 from .docs import MAX_BYTES, Library, receive
 from .config import EDITABLE, SECRETS, Config, load_config, save_settings
@@ -164,6 +164,7 @@ class Hub:
             "instances": [{k: i[k] for k in ("name", "port", "running", "current")}
                           for i in instances.list_instances(cfg.home)],
             "overview": self.overview(),
+            "voice": {"installed": voice.installed(), "install": voice.INSTALL},
             "today": datetime.now(cfg.tz).strftime("%Y-%m-%d"),
             "items": [{k: r[k] for k in ("id", "title", "due", "who", "source")} | {"done": bool(r["done"])}
                       for r in self.store.items(time.time() - 14 * 86400)],
@@ -394,6 +395,10 @@ class Hub:
                 raise ValueError("switch the agent on in that chat first")
             store.set_chat_docs(chat["chat_id"], bool(body.get("on")))
             log.info("document library %s in %s", "opened" if body.get("on") else "closed", chat["chat_id"])
+        elif action == "brief-now":
+            if self.app is None:
+                raise ValueError("the agent is not running")
+            brief.send(self.app, force=True)
         elif action == "doc-delete":
             Library(self.cfg, store).delete(int(body["id"]))
         elif action == "item-save":

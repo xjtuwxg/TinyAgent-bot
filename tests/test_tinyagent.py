@@ -1548,3 +1548,131 @@ def test_mail_rules_can_be_reordered(env):
     assert [r["name"] for r in book.rules] == ["c", "a", "b"]
     with pytest.raises(ValueError):
         book.move_rule("nope", 1)
+
+
+def test_voice_messages_become_text(env, monkeypatch):
+    from tinyagent import voice
+    cfg, store, app, sent = env
+    monkeypatch.setattr(voice, "transcribe", lambda cfg, path: "remind me to call the dentist" if path.exists() else "")
+    assert voice.hear(cfg, b"OggS....", "V1", 12) == "[voice message] remind me to call the dentist"
+    assert not list(cfg.media_dir.glob("V1*"))                            # the recording is not kept
+    assert "longer than 10 minutes" in voice.hear(cfg, b"OggS", "V2", 900)
+    monkeypatch.setattr(voice, "transcribe", lambda cfg, path: "")
+    assert "no speech" in voice.hear(cfg, b"OggS", "V3", 3)
+    monkeypatch.undo()
+    monkeypatch.setattr(voice, "installed", lambda: False)
+    said = voice.hear(cfg, b"OggS", "V4", 3)                              # never raises: the agent says why
+    assert said.startswith("[a voice message that could not be listened to") and "tinyagent-bot[voice]" in said
+
+
+def test_telegram_voice_message(env, monkeypatch):
+    from tinyagent import telegram
+    cfg, store, app, sent = env
+    cfg.telegram.owners = ["7"]
+    tg = telegram.Telegram(cfg, store, app)
+    tg.username, tg.bot_id = "bot", 99
+    heard = []
+    monkeypatch.setattr(tg, "fetch", lambda file_id: (b"OggS", {"file_unique_id": "u1"}))
+    monkeypatch.setattr(telegram, "hear", lambda cfg, data, key, seconds: (heard.append((key, seconds)), "[voice message] what is on today")[1])
+    voice_msg = {"chat": {"id": 7, "type": "private"}, "from": {"id": 7, "first_name": "Xiao"},
+                 "voice": {"file_id": "f1", "file_unique_id": "u1", "duration": 4}}
+    tg.handle(voice_msg)
+    assert heard == [] and sent == []                                     # a chat the agent does not work in
+    store.enable_chat("tg:7", "always", "Xiao")
+    tg.handle(voice_msg)
+    assert heard == [("tg-u1", 4)] and len(sent) == 1
+    assert "[voice message] what is on today" in store.recent_messages(store.chat("tg:7")["conv_id"], 5)[0]["text"]
+    cfg.voice.enabled = False
+    tg.handle(voice_msg)
+    assert len(heard) == 1                                                # switched off: not listened to
+    cfg.voice.enabled = True
+    store.enable_chat("tg:-5", "trigger", "Family")
+    group = dict(voice_msg, chat={"id": -5, "type": "group", "title": "Family"})
+    tg.handle(group)
+    assert len(heard) == 1                                                # a group that answers only when called
+    tg.handle(dict(group, reply_to_message={"from": {"id": 99}}))
+    assert len(heard) == 2                                                # unless it is a reply to the agent
+
+
+def test_daily_briefing(env, monkeypatch):
+    from datetime import datetime
+    from tinyagent import backends, brief
+    from tinyagent.scheduler import Scheduler
+    cfg, store, app, sent = env
+    asked = []
+    monkeypatch.setattr(backends, "complete", lambda cfg, req, preferred="": (asked.append(req), ("Good morning!", "echo"))[1])
+    at = lambda h, m=0: datetime(2027, 1, 5, h, m, tzinfo=cfg.tz).timestamp()
+    store.enable_chat("me", "always", "Me")
+    conv = store.chat("me")["conv_id"]
+    assert not brief.due(app, at(8))                                      # off until switched on
+    cfg.brief.enabled, cfg.brief.chat, cfg.brief.time = True, "me", "07:30"
+    assert not brief.due(app, at(7)) and brief.due(app, at(7, 30)) and not brief.due(app, at(14))
+
+    assert brief.facts(app, at(8)) == {}
+    sched = Scheduler(app)
+    sched.tick(at(8))
+    assert sent == [] and asked == []                                     # nothing to say, nothing sent
+    assert not brief.due(app, at(9))                                      # and not tried again today
+
+    store.kv_delete("brief:sent")
+    store.add_item("Library books", "2027-01-03", "Caroline")
+    store.add_item("Piano recital", "2027-01-05T16:30")
+    store.add_item("Spring form", "2027-01-09")
+    store.add_item("Summer camp", "2027-03-01")
+    store.add_item("Buy stamps")
+    store.add_task(conv, "Xiao", "message", "Call the dentist", "", at(15))
+    store.add_task(conv, "Xiao", "message", "Tomorrow's thing", "", at(15) + 86400)
+    store.add_doc("Vision plan", "vision", "", "2027-01-20", "Xiao")
+    store.add_doc("Home policy", "home", "", "2027-09-01", "Xiao")
+    mail_id = store.add_message(conv, "assistant", "tinyagent/email", "📬 *School* — picture day is Friday", "me")
+    old_id = store.add_message(conv, "assistant", "tinyagent/email", "📬 last week's news", "me")
+    store._run("UPDATE messages SET ts = ? WHERE id = ?", at(7) - 3600, mail_id)
+    store._run("UPDATE messages SET ts = ? WHERE id = ?", at(7) - 3 * 86400, old_id)
+    found = brief.facts(app, at(8))
+    assert found == {
+        "Overdue on the list": ["Sun 2027-01-03 — Library books (Caroline)"],
+        "On the list today": ["Tue 2027-01-05 16:30 — Piano recital"],
+        "On the list in the next 7 days": ["Sat 2027-01-09 — Spring form"],
+        "Reminders and jobs set for today": ["15:00 — Call the dentist (in Me)"],
+        "Kept documents running out": ["Vision plan — ends 2027-01-20"],
+        "Email summaries sent in the last 24 hours": ["📬 *School* — picture day is Friday"]}
+    sched.tick(at(8))
+    assert sent == [("me", "Good morning!")] and len(asked) == 1
+    assert asked[0].tools is False and "Piano recital" in asked[0].prompt and "Tuesday, 2027-01-05" in asked[0].prompt
+    assert store.recent_messages(conv, 1)[0]["sender"] == "tinyagent/briefing"
+    sched.tick(at(8, 5))
+    assert len(sent) == 1                                                 # once a day
+
+    cfg.brief.items = cfg.brief.mail = False
+    cfg.brief.extra, cfg.brief.language = "Add the weather in Chicago", "Chinese"
+    assert list(brief.facts(app, at(8))) == ["Reminders and jobs set for today", "Kept documents running out"]
+    brief.send(app, at(8))
+    assert asked[1].tools is True and "weather in Chicago" in asked[1].prompt and "Chinese" in asked[1].system
+
+    def broken(cfg, req, preferred=""):
+        raise backends.BackendError("no model")
+    monkeypatch.setattr(backends, "complete", broken)
+    text = brief.send(app, at(8))                                         # the facts still go out
+    assert text.startswith("☀️ Tuesday, January 5") and "• 15:00 — Call the dentist (in Me)" in text
+    cfg.brief.chat = "nobody"
+    with pytest.raises(ValueError):
+        brief.send(app, at(8))
+
+
+def test_web_briefing_and_voice_settings(ui, env, monkeypatch):
+    from tinyagent import backends
+    call, cfg, store, tok, base = ui
+    _, _, app, sent = env
+    state = call("/api/state")[1]
+    assert state["settings"]["brief.enabled"] is False and state["settings"]["voice.model"] == "small"
+    assert set(state["voice"]) == {"installed", "install"}
+    assert call("/api/settings", {"changes": {"brief.time": "7am"}})[0] == 400
+    assert call("/api/settings", {"changes": {"voice.model": "huge"}})[0] == 400
+    assert call("/api/brief-now", {})[0] == 400                           # no chat chosen yet
+    store.enable_chat("me", "always", "Me")
+    assert call("/api/settings", {"changes": {"brief.enabled": True, "brief.time": "06:45", "brief.chat": "me",
+                                              "voice.model": "base", "voice.language": "zh"}})[0] == 200
+    assert (cfg.brief.time, cfg.brief.chat, cfg.voice.model) == ("06:45", "me", "base")
+    monkeypatch.setattr(backends, "complete", lambda cfg, req, preferred="": ("Nothing today.", "echo"))
+    assert call("/api/brief-now", {})[0] == 200
+    assert sent == [("me", "Nothing today.")]                             # asked for, so sent even on an empty day

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -169,6 +170,27 @@ class WeChatConfig:
 
 
 @dataclass
+class VoiceConfig:
+    enabled: bool = True      # only does anything once the `voice` extra is installed
+    model: str = "small"      # faster-whisper model: tiny, base, small, medium
+    language: str = ""        # e.g. "zh" or "en"; empty lets the model tell
+
+
+@dataclass
+class BriefConfig:
+    enabled: bool = False
+    time: str = "07:00"       # local time of day
+    chat: str = ""            # chat id it is sent to
+    items: bool = True        # the shared list: overdue, today, the week ahead
+    reminders: bool = True    # reminders and jobs that fire today
+    docs: bool = True         # kept documents about to run out
+    mail: bool = True         # email summaries of the last day
+    quiet: bool = True        # say nothing on a day with nothing to say
+    language: str = ""
+    extra: str = ""           # the owner's own standing request, e.g. "add today's weather in Chicago"
+
+
+@dataclass
 class WebConfig:
     enabled: bool = True
     port: int = 8787
@@ -192,6 +214,8 @@ class Config:
     codex: CliConfig = field(default_factory=lambda: CliConfig(bin="codex"))
     mail: MailConfig = field(default_factory=MailConfig)
     web: WebConfig = field(default_factory=WebConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
+    brief: BriefConfig = field(default_factory=BriefConfig)
     whatsapp: WhatsAppConfig = field(default_factory=WhatsAppConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     wechat: WeChatConfig = field(default_factory=WeChatConfig)
@@ -248,7 +272,7 @@ def load_config(home: Path | None = None) -> Config:
         if key in data:
             setattr(cfg, key, data[key])
     cfg.owners = [digits(str(o)) for o in data.get("owners", [])]
-    for name in ("claude", "codex", "mail", "web", "whatsapp", "telegram", "wechat"):
+    for name in ("claude", "codex", "mail", "web", "voice", "brief", "whatsapp", "telegram", "wechat"):
         section = data.get(name, {})
         cli = getattr(cfg, name)
         for key, value in section.items():
@@ -287,12 +311,16 @@ EDITABLE: dict[str, type] = {
     "whatsapp.enabled": bool,
     "telegram.enabled": bool, "telegram.token": str, "telegram.owners": list,
     "wechat.enabled": bool,
+    "voice.enabled": bool, "voice.model": str, "voice.language": str,
+    "brief.enabled": bool, "brief.time": str, "brief.chat": str, "brief.items": bool, "brief.reminders": bool,
+    "brief.docs": bool, "brief.mail": bool, "brief.quiet": bool, "brief.language": str, "brief.extra": str,
 }
 # Never sent to the browser; an empty value from the page means "keep the saved one".
 SECRETS = ("mail.password", "telegram.token")
 CHOICES = {
     "backend": ("auto", "claude", "codex", "echo"),
     "codex.sandbox": ("read-only", "workspace-write", "danger-full-access"),
+    "voice.model": ("tiny", "base", "small", "medium"),
 }
 
 
@@ -335,6 +363,10 @@ def clean_settings(values: dict) -> dict:
                 ZoneInfo(value)
             except Exception:
                 raise ValueError(f"unknown timezone {value!r}") from None
+        if key == "brief.time" and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+            raise ValueError("brief.time must be a time of day like 07:00")
+        if key == "brief.extra":
+            value = value[:500]
         if key == "history_messages" and value < 2:
             raise ValueError("history_messages must be at least 2")
         out[key] = value
