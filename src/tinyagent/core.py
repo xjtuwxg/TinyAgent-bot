@@ -9,6 +9,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from . import backends
@@ -62,6 +63,7 @@ You have tools from the `tinyagent` MCP server:
 - task_create / task_list / task_cancel: reminders and recurring jobs. Work out the absolute time from the current time given. After creating one, confirm the time back in plain words.
 - todo_add / todo_list / todo_done / todo_update / todo_delete: one shared list of dated events and things to do, the same in every chat. Look there when asked what is coming up or what is still open, and put things there when asked to note an event or something to get done. Give dates as real dates worked out from the current time.
 - doc_list / doc_read / doc_save / doc_update / doc_delete: the library of documents kept for good — insurance policies, contracts, warranties. A line "[file: path]" in the transcript is a document someone sent; doc_read shows its text. Keep one with doc_save when asked to, or when it plainly is a policy or contract sent to be kept, and say what you stored. To answer about cover, costs or terms, look in the library first and answer from the document's own words, naming the section; say so when the document does not settle the question. Whether a provider is in network is not in a policy: give the network's name, look it up if you can, and say it must be confirmed with the insurer or the provider. For a bill, compare it line by line with the policy, list what looks wrong or unclear and what to ask; you do not know how much of a deductible is already used unless told.
+- file_send: put a file or picture into this chat, delivered with your reply — a document's original from the library, a file someone sent earlier, or one you made in your working folder. Only when the file itself is wanted. A line "[sent file: name]" in the transcript is one you sent before.
 - history_search: look up older messages that are no longer in the transcript below.
 Only claim something was remembered or scheduled after the tool call succeeded.
 
@@ -97,9 +99,11 @@ class App:
                  send: Callable[[str, str], None],
                  typing: Callable[[str, bool], None] | None = None,
                  owner_chats: Callable[[], list[str]] | None = None,
-                 connected: Callable[[str], bool] | None = None):
+                 connected: Callable[[str], bool] | None = None,
+                 send_file: Callable[[str, str, str, str], None] | None = None):
         self.cfg, self.store = cfg, store
         self._send = send
+        self._send_file = send_file
         self._typing = typing or (lambda chat_id, on: None)
         self._owner_chats = owner_chats or (lambda: [])
         self._connected = connected or (lambda chat_id: True)
@@ -114,6 +118,26 @@ class App:
         chunks = split_text(text, 3500)
         for i, chunk in enumerate(chunks):
             self._send(chat_id, (prefix if i == 0 else "") + chunk)
+
+    def send_files(self, chat_ids: list[str], files: list) -> list[str]:
+        """Deliver the files the model asked to send; returns the names that went out."""
+        sent = []
+        for row in files:
+            try:
+                if self._send_file is None:
+                    raise RuntimeError("files can not be sent from here")
+                if not Path(row["path"]).is_file():
+                    raise RuntimeError("the file is gone")
+                for chat_id in chat_ids:
+                    # Like every reply, a file carries the mark that tells it is the agent speaking.
+                    self._send_file(chat_id, row["path"], row["name"],
+                                    self.cfg.reply_prefix + (row["caption"] or row["name"]))
+                sent.append(row["name"])
+            except Exception as exc:
+                log.warning("could not send the file %s: %s", row["name"], exc)
+                for chat_id in chat_ids:
+                    self.send(chat_id, f"⚠️ I could not send the file {row['name']}: {exc}")
+        return sent
 
     def online(self, chat_id: str) -> bool:
         """Can a message be delivered to this chat right now?"""
@@ -321,18 +345,26 @@ class App:
                     prompt=self.user_prompt(conv_id, task_prompt),
                     conv_id=conv_id, actor=actor, images=images or [], chat_id=chat_id,
                 )
+                self.store.take_files(chat_id)   # nothing left over from a reply that never came
                 try:
                     reply, used = backends.complete(self.cfg, req, conv["backend"] if conv else "")
                 except backends.BackendError as exc:
                     log.error("conversation %s: %s", conv_id, exc)
+                    self.store.take_files(chat_id)
                     if not task_prompt:
                         self.send(chat_id, f"⚠️ backend error: {exc}")
                     return None
+                files = self.store.take_files(chat_id)   # what the model queued with `file_send`
                 self.store.add_message(conv_id, "assistant", f"tinyagent/{used}", reply, chat_id)
+                targets = self.reachable(conv_id) if task_prompt else [chat_id]
                 if task_prompt:
                     self.broadcast(conv_id, reply)
                 else:
                     self.send(chat_id, reply)
+                sent = self.send_files(targets, files)
+                if sent:   # kept in the transcript, so "send it again" has something to point at
+                    self.store.add_message(conv_id, "assistant", f"tinyagent/{used}",
+                                           "\n".join(f"[sent file: {name}]" for name in sent), chat_id)
                 self.report_model_problems()   # after the answer, so the answer comes first
                 return reply
             finally:

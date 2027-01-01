@@ -89,7 +89,7 @@ def cmd_run(args) -> None:
     store = Store(cfg.db_path)
     router = Router()
     app = App(cfg, store, send=router.send, typing=router.typing,
-              owner_chats=router.owner_chats, connected=router.connected)
+              owner_chats=router.owner_chats, connected=router.connected, send_file=router.send_file)
     wa = WhatsApp(cfg, store, app, pair_phone=args.phone or "")
     telegram = Telegram(cfg, store, app)
     wechat = WeChat(cfg, store, app)
@@ -128,7 +128,8 @@ def cmd_chat(args) -> None:
         cfg.backend = args.backend
     cfg.reply_prefix = ""
     app = App(cfg, Store(cfg.db_path), send=lambda chat, text: print(f"\n[{chat}] {text}\n", flush=True),
-              owner_chats=lambda: [f"cli:{args.chat}"])
+              owner_chats=lambda: [f"cli:{args.chat}"],
+              send_file=lambda chat, path, name, caption: print(f"\n[{chat}] (file) {path}\n", flush=True))
 
     def feed(text: str) -> None:
         app.handle(Incoming(chat_id=f"cli:{args.chat}", sender=args.name, text=text, is_owner=True,

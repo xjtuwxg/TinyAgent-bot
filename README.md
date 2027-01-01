@@ -24,6 +24,7 @@
 - ⏰ **Scheduled tasks** — "weather every morning at 8", "remind me in 20 minutes"
 - ☀️ **A daily briefing** — one message each morning: what is overdue, today and the week ahead on the list, today's reminders, documents running out, yesterday's email. You choose the time, the chat, what goes in, and can add a standing request ("and the weather")
 - 🎤 **Voice messages** — speak instead of typing. Transcribed on your own machine (optional extra: `pip install "tinyagent-bot[voice]"`), nothing goes to a speech service
+- 📎 **Files back to you** — "send me the policy PDF", "that photo again": it puts a kept document, a file you sent earlier or one it made into the chat. Only from its own folders, never anything else on the machine
 - 📄 **A document library** — send a policy or contract as a PDF or photos and say "keep this" (or upload it on the settings page); later ask "does my plan cover glasses?" or "is this bill right?" and it answers from the document's own words. Open only in the chats you choose
 - 🗓 **A shared list** — dated events and things to do, the same in every chat: "what is on this week?", "the form is handed in"; email summaries add to it, and the settings page shows it
 - 👥 **Shared sessions** — two people, or a group, share one transcript, memory and task list

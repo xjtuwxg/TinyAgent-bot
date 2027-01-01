@@ -47,6 +47,14 @@ class Router:
             raise RuntimeError(f"no channel is running for {chat_id}")
         channel.send(chat_id, text)
 
+    def send_file(self, chat_id: str, path: str, name: str, caption: str = "") -> None:
+        channel = self.get(chat_id)
+        if channel is None:
+            raise RuntimeError(f"no channel is running for {chat_id}")
+        if not hasattr(channel, "send_file"):
+            raise RuntimeError(f"{label_of(chat_id)} can not carry files here")
+        channel.send_file(chat_id, path, name, caption)
+
     def typing(self, chat_id: str, on: bool) -> None:
         channel = self.get(chat_id)
         if channel is not None:

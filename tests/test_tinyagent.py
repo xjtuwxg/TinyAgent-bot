@@ -1,6 +1,7 @@
 import io
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -1676,3 +1677,98 @@ def test_web_briefing_and_voice_settings(ui, env, monkeypatch):
     monkeypatch.setattr(backends, "complete", lambda cfg, req, preferred="": ("Nothing today.", "echo"))
     assert call("/api/brief-now", {})[0] == 200
     assert sent == [("me", "Nothing today.")]                             # asked for, so sent even on an empty day
+
+
+def test_files_go_back_to_the_chat(env, monkeypatch):
+    from tinyagent import backends
+    from tinyagent.docs import Library, receive
+    cfg, store, app, sent = env
+    files = []
+    app._send_file = lambda chat, path, name, caption: files.append((chat, Path(path).name, name, caption))
+    cfg.reply_prefix = "🤖 "
+    app.handle(msg("me", "Xiao", "hello", is_self_chat=True, is_owner=True, from_me=True))
+    store.enable_chat("fam@g.us", "always", "Family")
+    sent.clear()
+    pdf = receive(cfg, tiny_pdf(["Vision plan V-1"]), "vision.pdf", "M1")
+    doc = Library(cfg, store).save([pdf], "Vision plan", "vision", "", "", who="Xiao")
+    photo = cfg.media_dir / "ABC123.jpg"
+    photo.write_bytes(b"jpg")
+    (cfg.workspace / "table.csv").write_text("a,b")
+    secret = cfg.home / "config.toml"
+    mine, family = Tools(cfg, store, 1, "Xiao", "me"), Tools(cfg, store, 2, "Ann", "fam@g.us")
+
+    assert "vision.pdf will be sent" in mine.call("file_send", {"ref": f"#{doc}", "caption": "your plan"})
+    assert "ABC123.jpg" in mine.call("file_send", {"ref": str(photo)})
+    assert "table.csv" in mine.call("file_send", {"ref": "table.csv"})          # relative to the working folder
+    for bad in (str(secret), "../config.toml", "/etc/hosts", "#9", f"#{doc}/2", str(cfg.workspace)):
+        with pytest.raises(ValueError):
+            mine.call("file_send", {"ref": bad})
+    link = cfg.workspace / "sneaky.txt"
+    link.symlink_to(secret)
+    with pytest.raises(ValueError):
+        mine.call("file_send", {"ref": str(link)})                               # a link out of the folder
+    with pytest.raises(ValueError, match="not open"):
+        family.call("file_send", {"ref": f"#{doc}"})                             # the library is closed there
+    with pytest.raises(ValueError, match="not open"):
+        family.call("file_send", {"ref": str(cfg.docs_dir / f"{doc}-1-vision.pdf")})
+    with pytest.raises(ValueError):
+        Tools(cfg, store, 1, "Xiao", "").call("file_send", {"ref": "table.csv"})  # no chat to send to
+    assert [r["name"] for r in store.queued_files("me")] == ["vision.pdf", "ABC123.jpg", "table.csv"]
+    for _ in range(2):
+        mine.call("file_send", {"ref": "table.csv"})
+    with pytest.raises(ValueError, match="at most 5"):
+        mine.call("file_send", {"ref": "table.csv"})
+
+    # What was queued before a reply started is dropped; what the model queues during it goes out after the text.
+    def answer(cfg_, req, preferred=""):
+        assert store.queued_files("me") == []
+        Tools(cfg, store, req.conv_id, req.actor, req.chat_id).call("file_send", {"ref": f"#{doc}", "caption": "your plan"})
+        Tools(cfg, store, req.conv_id, req.actor, req.chat_id).call("file_send", {"ref": "table.csv"})
+        return "Here it is.", "echo"
+    monkeypatch.setattr(backends, "complete", answer)
+    app.handle(msg("me", "Xiao", "send me the vision plan", is_self_chat=True, is_owner=True, from_me=True))
+    assert sent == [("me", "🤖 Here it is.")]
+    assert files == [("me", f"{doc}-1-vision.pdf", "vision.pdf", "🤖 your plan"), ("me", "table.csv", "table.csv", "🤖 table.csv")]
+    last = [r["text"] for r in store.recent_messages(store.chat("me")["conv_id"], 2)]
+    assert last == ["Here it is.", "[sent file: vision.pdf]\n[sent file: table.csv]"]
+    assert store.queued_files("me") == []
+
+    def broken(chat, path, name, caption):
+        raise RuntimeError("upload failed")
+    app._send_file, sent[:] = broken, []
+    app.handle(msg("me", "Xiao", "again", is_self_chat=True, is_owner=True, from_me=True))
+    assert sent[0] == ("me", "🤖 Here it is.") and "could not send the file vision.pdf: upload failed" in sent[1][1]
+
+
+def test_telegram_sends_files(env, monkeypatch):
+    import urllib.request
+    from tinyagent import telegram
+    cfg, store, app, sent = env
+    cfg.telegram.token = "T"
+    tg = telegram.Telegram(cfg, store, app)
+    seen = []
+
+    class Answer:
+        def __init__(self, body): self.body = body
+        def read(self): return self.body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake(req, timeout=0):
+        seen.append((req.full_url, req.get_header("Content-type"), req.data))
+        return Answer(b'{"ok": true, "result": {}}')
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    pdf, jpg = cfg.media_dir / "a.pdf", cfg.media_dir / "b.jpg"
+    pdf.write_bytes(b"%PDF-1.4 body"), jpg.write_bytes(b"jpegbytes")
+    tg.send_file("tg:42", str(pdf), 'my "plan".pdf', "🤖 your plan")
+    tg.send_file("tg:42", str(jpg), "b.jpg")
+    url, kind, body = seen[0]
+    assert url.endswith("/botT/sendDocument") and kind.startswith("multipart/form-data; boundary=")
+    boundary = kind.split("boundary=")[1].encode()
+    assert body.count(b"--" + boundary) == 4 and body.endswith(b"--" + boundary + b"--\r\n")
+    assert b'name="chat_id"\r\n\r\n42\r\n' in body and "🤖 your plan".encode() in body
+    assert b"filename=\"my 'plan'.pdf\"" in body and b"Content-Type: application/pdf\r\n\r\n%PDF-1.4 body\r\n" in body
+    assert seen[1][0].endswith("/sendPhoto") and b'name="photo"' in seen[1][2] and b'name="caption"' not in seen[1][2]
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: Answer(b'{"ok": false, "description": "too big"}'))
+    with pytest.raises(telegram.TelegramError, match="too big"):
+        tg.send_file("tg:42", str(pdf), "a.pdf")

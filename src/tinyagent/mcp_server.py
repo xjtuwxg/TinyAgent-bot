@@ -14,7 +14,7 @@ import time
 
 from . import __version__
 from .config import Config
-from .docs import CLOSED, Library, find_in, pages_of
+from .docs import CLOSED, MAX_OUTGOING, Library, find_in, pages_of
 from .schedule import clean_due, first_run, fmt_due, fmt_time
 from .store import Store
 
@@ -124,6 +124,22 @@ TOOLS = [
             "type": "object",
             "properties": {"id": {"type": "integer"}},
             "required": ["id"],
+        },
+    },
+    {
+        "name": "file_send",
+        "description": "Send a file or picture into this chat; it is delivered together with your reply, "
+                       "so say in the reply what you are sending. `ref` is a path from the transcript "
+                       "(a \"[file: …]\" or \"[image: …]\" line), a file you made in your working folder, "
+                       "or a library document as \"#3\" (its original file; \"#3/2\" for its second). "
+                       "Nothing else on this machine can be sent. Use it when someone asks for the file "
+                       "itself — the policy PDF, that photo again, the table you made — not to show text "
+                       "you could simply write.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"ref": {"type": "string"},
+                           "caption": {"type": "string", "description": "A few words shown with the file."}},
+            "required": ["ref"],
         },
     },
     {
@@ -276,6 +292,15 @@ class Tools:
 
     def t_todo_delete(self, id: int) -> str:
         return f"removed entry #{id}" if self.store.delete_item(int(id)) else f"no entry #{id}"
+
+    def t_file_send(self, ref: str, caption: str = "") -> str:
+        if not self.chat_id:
+            raise ValueError("there is no chat to send a file to here")
+        path, name = self.library.sendable(ref, self.chat_id)
+        if len(self.store.queued_files(self.chat_id)) >= MAX_OUTGOING:
+            raise ValueError(f"at most {MAX_OUTGOING} files go out with one reply")
+        self.store.queue_file(self.chat_id, str(path), name, " ".join(str(caption).split())[:300])
+        return f"{name} will be sent to the chat together with your reply"
 
     def t_doc_list(self) -> str:
         rows = self.store.docs()

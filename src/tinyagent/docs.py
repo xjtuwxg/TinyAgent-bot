@@ -29,6 +29,8 @@ MAX_BYTES = 25 * 1024 * 1024
 PAGE_CHARS = 12000          # one `doc_read` page
 MAX_SUMMARY = 6000
 TEXT_TYPES = (".txt", ".md", ".csv", ".json", ".html", ".htm", ".eml")
+PICTURES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+MAX_OUTGOING = 5            # files with one reply
 CLOSED = ("The document library is not open in this chat. The owner can open it on the settings "
           "page (Chats) or by sending /docs on here.")
 
@@ -104,6 +106,41 @@ class Library:
         if self.cfg.media_dir.resolve() not in path.parents or not path.is_file():
             raise ValueError(f"{ref} is not a file that was sent to me")
         return path
+
+    def sendable(self, ref: str, chat_id: str) -> tuple[Path, str]:
+        """The file a reference names and the name to send it under, if it may go to this chat.
+
+        `#3` (or `#3/2`) is an original kept in the library; anything else is a path,
+        which must lie in the folder of received files, the agent's working folder,
+        or the library. Nothing else on the machine can be sent.
+        """
+        ref = str(ref).strip()
+        number = re.fullmatch(r"#?(\d+)(?:/(\d+))?", ref)
+        if number:
+            row = self.store.doc(int(number[1]))
+            names = json.loads(row["files"] or "[]") if row else []
+            which = int(number[2] or 1)
+            if not 1 <= which <= len(names):
+                raise ValueError(f"no such file in the library: {ref}")
+            path = self.cfg.docs_dir / names[which - 1]
+        else:
+            path = Path(ref).expanduser()
+            path = (path if path.is_absolute() else self.cfg.workspace / path).resolve()
+        roots = {"library": self.cfg.docs_dir, "received": self.cfg.media_dir, "made": self.cfg.workspace}
+        where = next((k for k, root in roots.items() if root.resolve() in path.resolve().parents), None)
+        if where is None or not path.is_file():
+            raise ValueError(f"{ref} is not a file I can send: only files sent to me, files in my working "
+                             "folder and documents in the library")
+        if where == "library" and not self.open_in(chat_id):
+            raise ValueError(CLOSED)
+        if path.stat().st_size > MAX_BYTES:
+            raise ValueError(f"{path.name} is larger than {MAX_BYTES // 1024 // 1024} MB")
+        name = path.name
+        if where == "library":
+            name = name.split("-", 2)[-1]
+        elif where == "received" and "-" in name and not name.lower().endswith(PICTURES):
+            name = name.partition("-")[2]      # "<message id>-<name>"
+        return path, name
 
     def upload_text(self, ref: str) -> str:
         sidecar = Path(str(self._upload(ref)) + ".txt")

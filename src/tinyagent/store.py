@@ -102,6 +102,14 @@ CREATE TABLE IF NOT EXISTS mail_queue (
     attachments TEXT NOT NULL DEFAULT '',
     ts REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    ts REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -434,6 +442,19 @@ class Store:
         found = self.item(item_id) is not None
         self._run("DELETE FROM items WHERE id = ?", item_id)
         return found
+
+    # --- files waiting to go out with the next reply ---------------------------
+    def queue_file(self, chat_id: str, path: str, name: str, caption: str = "") -> int:
+        return self._run("INSERT INTO outbox (chat_id, path, name, caption, ts) VALUES (?, ?, ?, ?, ?)",
+                         chat_id, path, name, caption, time.time())
+
+    def queued_files(self, chat_id: str) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM outbox WHERE chat_id = ? ORDER BY id", chat_id)
+
+    def take_files(self, chat_id: str) -> list[sqlite3.Row]:
+        rows = self.queued_files(chat_id)
+        self._run("DELETE FROM outbox WHERE chat_id = ?", chat_id)
+        return rows
 
     # --- key/value ---------------------------------------------------------
     def kv_set(self, key: str, value: str) -> None:

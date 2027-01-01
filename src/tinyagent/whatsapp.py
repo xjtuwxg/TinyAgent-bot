@@ -8,6 +8,7 @@ machine that can reach the internet from behind Tailscale/NAT is enough.
 from __future__ import annotations
 
 import logging
+import mimetypes
 import sys
 import threading
 import time
@@ -264,8 +265,21 @@ class WhatsApp:
         user, _, server = chat_id.partition("@")
         return build_jid(user, server or USER_SERVER)
 
+    def send_file(self, chat_id: str, path: str, name: str, caption: str = "") -> None:
+        jid = self._jid(chat_id)
+        if name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            resp = self.client.send_image(jid, path, caption=caption or None)
+        else:
+            kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            resp = self.client.send_document(jid, path, caption=caption or None, title=name, filename=name,
+                                             mimetype=kind)
+        self._mark_sent(resp)
+
     def send(self, chat_id: str, text: str) -> None:
-        resp = self.client.send_message(self._jid(chat_id), text)
+        self._mark_sent(self.client.send_message(self._jid(chat_id), text))
+
+    def _mark_sent(self, resp) -> None:
+        """Remember what we sent: it comes back as an event and must not be taken for a message to us."""
         now = time.time()
         self._sent[resp.ID] = now
         for key in [k for k, ts in self._sent.items() if now - ts > 3600]:

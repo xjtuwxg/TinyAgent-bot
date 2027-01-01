@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import logging
+import mimetypes
 import secrets
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from .channels import remember_seen, seen_chats
 from .config import Config, save_settings
@@ -126,6 +128,35 @@ class Telegram:
     def send(self, chat_id: str, text: str) -> None:
         self.call("sendMessage", chat_id=int(chat_id[3:]), text=text,
                   link_preview_options={"is_disabled": True})
+
+    def send_file(self, chat_id: str, path: str, name: str, caption: str = "") -> None:
+        data = Path(path).read_bytes()
+        # Telegram shows pictures inline up to 10 MB; anything else goes as a document.
+        picture = name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")) and len(data) <= 10 * 1024 * 1024
+        method, field = ("sendPhoto", "photo") if picture else ("sendDocument", "document")
+        boundary = "tinyagent" + secrets.token_hex(12)
+        safe = name.replace('"', "'").replace("\r", " ").replace("\n", " ")
+        parts = [("chat_id", str(int(chat_id[3:])))] + ([("caption", caption[:1000])] if caption else [])
+        body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+                        for key, value in parts)
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{safe}"\r\n'
+                 f"Content-Type: {mimetypes.guess_type(name)[0] or 'application/octet-stream'}\r\n\r\n").encode()
+        body += data + f"\r\n--{boundary}--\r\n".encode()
+        req = urllib.request.Request(
+            f"{self.cfg.telegram.api}/bot{self.cfg.telegram.token}/{method}", data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as res:
+                answer = json.loads(res.read())
+        except urllib.error.HTTPError as exc:
+            try:
+                answer = json.loads(exc.read())
+            except (ValueError, OSError):
+                raise TelegramError(f"HTTP {exc.code}") from None
+        except (OSError, ValueError) as exc:
+            raise TelegramError(str(exc)) from None
+        if not answer.get("ok"):
+            raise TelegramError(answer.get("description") or "the file was refused")
 
     def typing(self, chat_id: str, on: bool) -> None:
         # Telegram shows "typing…" for five seconds per call, so keep it alive.
