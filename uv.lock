@@ -813,7 +813,7 @@ wheels = [
 
 [[package]]
 name = "tinyagent-bot"
-version = "0.6.3"
+version = "0.6.4"
 source = { editable = "." }
 dependencies = [
     { name = "croniter" },
